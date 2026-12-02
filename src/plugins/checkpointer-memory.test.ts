@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { MemoryCheckpointer } from './checkpointer.ts'
-import { createRunState } from './state.ts'
+import { MemoryCheckpointer } from './checkpointer-memory.ts'
+import { createRunState } from '@/core/state.ts'
 
 describe('MemoryCheckpointer', () => {
   test('round-trips a run state without sharing references', async () => {
