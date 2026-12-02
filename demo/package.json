@@ -1,0 +1,8 @@
+{
+  "name": "kern-review-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "bun run run-all.ts"
+  }
+}
