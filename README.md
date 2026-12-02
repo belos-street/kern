@@ -119,7 +119,7 @@ graph TB
 | [09-harness层设计](docs/design/09-harness层设计.md) | coding agent 插件集 + preset、契约表、T1-T8 任务集 | 提纲 |
 | [10-扩展能力与编排层](docs/design/10-扩展能力与编排层.md) | core 边界、LangGraph-like 编排层蓝图、后续能力地图 | 提纲 |
 | [版本升级计划](docs/upgrade/README.md) | 按版本拆分的执行 todo、依赖与退出标准 | 执行计划 |
-| [core 源码导读](docs/core/README.md) | 10 个文件的关系、逐函数职责、四条端到端调用链、改动落点 | v0.1 已对齐 |
+| [core 源码导读](docs/core/README.md) | 按版本快照：文件关系、逐函数职责、四条调用链、改动落点 | [v0.1](docs/core/v0.1/README.md) 已冻结 |
 
 ## 技术栈
 
