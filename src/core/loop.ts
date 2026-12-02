@@ -167,13 +167,14 @@ export async function* runLoop(
     body: AgentEventBody
   ): AsyncGenerator<AgentEvent> {
     if (finalized) return
+    const event = envelope(state, body) // F-01：终态也先预留 seq 再落盘
     await persistTerminal(outcome)
     if (outcome === 'error' && body.type === 'error') {
       await watch('onError', (h) => h.onError?.(body.error, obs))
     } else {
       await watch('onRunEnd', (h) => h.onRunEnd?.(state, obs))
     }
-    yield envelope(state, body)
+    yield event
   }
 
   try {

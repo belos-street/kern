@@ -13,9 +13,15 @@ const coreFiles = readdirSync(coreDir)
   .map((f) => join(coreDir, f))
 coreFiles.push('src/index.ts')
 
-const FORBIDDEN = /from\s+['"]\.\.\/(plugins|harness|server|tools|examples)/
+const FORBIDDEN = /from\s+['"](?:\.\.\/|@\/)(plugins|harness|server|tools|examples)/
 let total = 0
 let ok = true
+
+// 负向 fixture：别名写法必须被拦截，否则门禁有洞
+if (!FORBIDDEN.test("import x from '@/plugins/model-openai.ts'")) {
+  console.error('FAIL: boundary regex does not catch @/ alias')
+  process.exit(1)
+}
 
 for (const file of coreFiles) {
   const text = readFileSync(file, 'utf8')

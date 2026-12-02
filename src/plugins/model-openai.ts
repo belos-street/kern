@@ -207,9 +207,8 @@ async function* streamOpenAI(req: ModelRequest, config: OpenAIConfig): AsyncGene
   }
 
   const { calls, complete } = aggregator.done()
-  if (lastFinish === 'length' && !complete) {
-    throw new ProviderError('truncated tool call arguments', 'fatal')
-  }
+  // 任一 finishReason 下聚合不完整都不得静默丢调用（P1-3）
+  if (!complete) throw new ProviderError('truncated tool call arguments', 'fatal')
   for (const call of calls) yield { type: 'tool-call', call }
   if (usage) yield { type: 'usage', usage }
   yield { type: 'done', finishReason: resolveFinishReason(lastFinish, calls) }

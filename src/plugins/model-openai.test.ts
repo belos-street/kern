@@ -101,6 +101,15 @@ describe('openai-compatible SSE aggregation', () => {
     await expect(collect(fatal(req))).rejects.toMatchObject({ kind: 'fatal' })
   })
 
+  test('truncated tool-call throws fatal under any finish reason (P1-3)', async () => {
+    const stream = providerWith([
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"f","arguments":"{\\"x\\":"}}]}}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+      'data: [DONE]'
+    ])
+    await expect(collect(stream(req))).rejects.toBeInstanceOf(ProviderError)
+  })
+
   test('length with truncated tool-call throws fatal', async () => {
     const stream = providerWith([
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"f","arguments":"{\\"x\\":"}}]}}]}',

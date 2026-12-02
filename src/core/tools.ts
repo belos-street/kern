@@ -1,4 +1,4 @@
-import type { ToolCall, ToolResult } from './protocol.ts'
+import type { Logger, ToolCall, ToolResult } from './protocol.ts'
 import type { PendingApproval, PendingCall, RunState } from './state.ts'
 import { failResult } from './state.ts'
 import type {
@@ -15,17 +15,18 @@ import { envelope } from './events.ts'
 import { pipeToolResult, runToolGate } from './hooks.ts'
 import type { LoopDeps } from './loop.ts'
 
-const allowAll: PermissionSet = {
-  can: () => true,
-  requiresApproval: () => false
-}
+const allowAll: PermissionSet = { can: () => true, requiresApproval: () => false }
 
 class EventQueue implements AsyncIterable<AgentEvent> {
   private readonly buffer: AgentEvent[] = []
   private readonly waiters: Array<(r: IteratorResult<AgentEvent>) => void> = []
+  private dropped = 0
   private closed = false
 
-  constructor(private readonly maxItems = 256) {}
+  constructor(
+    private readonly logger: Logger,
+    private readonly maxItems = 256
+  ) {}
 
   push(event: AgentEvent): void {
     if (this.closed) return
@@ -34,7 +35,13 @@ class EventQueue implements AsyncIterable<AgentEvent> {
       waiter({ value: event, done: false })
       return
     }
-    if (this.buffer.length >= this.maxItems) this.buffer.shift()
+    if (this.buffer.length >= this.maxItems) {
+      this.buffer.shift()
+      this.dropped += 1
+      this.logger.warn('tool output queue full; dropped oldest', {
+        dropped: this.dropped
+      })
+    }
     this.buffer.push(event)
   }
 
@@ -64,9 +71,8 @@ async function checkpoint(ctx: RunContext, state: RunState): Promise<void> {
   }
 }
 
-function findApproval(state: RunState, callId: string): PendingApproval | undefined {
-  return state.pendingApprovals.find((a) => a.toolCallId === callId)
-}
+const findApproval = (state: RunState, callId: string): PendingApproval | undefined =>
+  state.pendingApprovals.find((a) => a.toolCallId === callId)
 
 function needsApproval(
   tool: RegisteredTool | undefined,
@@ -74,6 +80,8 @@ function needsApproval(
   state: RunState,
   perms: PermissionSet
 ): boolean {
+  // 校验先于审批（05 §4）：非法入参不产生审批请求
+  if (tool !== undefined && !tool.validate(call.input).ok) return false
   const existing = findApproval(state, call.id)
   if (existing !== undefined) return existing.decision === undefined
   return tool?.requiresApproval === true || perms.requiresApproval(call.name, call.input)
@@ -124,15 +132,8 @@ async function runOne(
   }
   const completed = (result: ToolResult): Promise<void> =>
     finish(result, envelope(state, { type: 'tool-call-completed', call, result }))
-  const cancelled = (result: ToolResult, reason: 'denied'): Promise<void> =>
-    finish(
-      result,
-      envelope(state, {
-        type: 'tool-call-cancelled',
-        toolCallId: call.id,
-        reason
-      })
-    )
+  const cancelled = (result: ToolResult, reason: 'denied' | 'expired'): Promise<void> =>
+    finish(result, envelope(state, { type: 'tool-call-cancelled', toolCallId: call.id, reason }))
 
   if (tool === undefined) {
     await completed(failResult('TOOL_NOT_FOUND', `unknown tool: ${call.name}`))
@@ -143,6 +144,18 @@ async function runOne(
   if (!validated.ok) {
     await completed(failResult('VALIDATION_FAILED', validated.error))
     return
+  }
+
+  // 已落盘的审批决策：deny / 过期直接归一，绝不执行（06 审批状态矩阵）
+  const approval = findApproval(state, call.id)
+  if (approval !== undefined) {
+    const expired = approval.expiresAt !== undefined && Date.now() > approval.expiresAt
+    if (expired || approval.decision === 'deny') {
+      const reason = expired ? 'expired' : 'denied'
+      const code = expired ? 'APPROVAL_EXPIRED' : 'APPROVAL_DENIED'
+      await cancelled(failResult(code, `approval ${reason}`), reason)
+      return
+    }
   }
 
   const controller = new AbortController()
@@ -158,21 +171,15 @@ async function runOne(
     services: ctx.services,
     emitOutput(chunk) {
       if (settled) return
-      push(
-        envelope(state, {
-          type: 'tool-output-delta',
-          toolCallId: call.id,
-          stream: chunk.stream,
-          delta: chunk.delta
-        })
-      )
+      const body = { type: 'tool-output-delta', toolCallId: call.id, ...chunk } as const
+      push(envelope(state, body))
     }
   }
   const callCtx: ToolCallContext = {
     state,
     call,
     pendingCall: pending,
-    approval: findApproval(state, call.id),
+    approval,
     toolContext: toolCtx
   }
 
@@ -192,15 +199,23 @@ async function runOne(
       })
     )
 
-    // 内核 timeout 包在 execute 外层（F-07）
+    // 内核 timeout 是硬上限（F-07）：工具不配合 signal 也必须收口
     let timedOut = false
-    const timer = setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, tool.timeoutMs)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const execution = tool.execute(validated.value, toolCtx)
+    execution.catch(() => {}) // race 落败后避免未处理拒绝
     let result: ToolResult
     try {
-      result = await tool.execute(validated.value, toolCtx)
+      result = await Promise.race([
+        execution,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            timedOut = true
+            controller.abort()
+            reject(new Error('tool timeout'))
+          }, tool.timeoutMs)
+        })
+      ])
     } catch (err) {
       if (timedOut) result = failResult('TOOL_TIMEOUT', `timeout after ${tool.timeoutMs}ms`)
       else if (isAbortError(err)) throw err
@@ -278,7 +293,7 @@ export async function* executeTools(
   const created = factory?.create({ principal: state.principal, run: ctx })
   const perms = created?.permissions ?? allowAll
   const principal = created?.principal ?? state.principal
-  const queue = new EventQueue()
+  const queue = new EventQueue(ctx.logger)
   const push = (event: AgentEvent): void => queue.push(event)
   let failure: unknown
   let suspended: ToolSuspended | undefined

@@ -80,29 +80,12 @@ function metadataScope(state: RunState, pluginName: string): MetadataScope {
   }
 }
 
-function userMessage(input: string): RunState['messages'][number] {
-  return { role: 'user', content: [{ type: 'text', text: input }] }
-}
-
 function requireService<T>(registry: ServiceRegistry, name: string): T {
   const service = registry.get<T>(name)
   if (service === undefined) {
     throw new KernelError(`missing required service: ${name}`, 'MISSING_SERVICE')
   }
   return service
-}
-
-function createThreadLock() {
-  const held = new Set<string>()
-  return {
-    acquire(threadId: string): void {
-      if (held.has(threadId)) throw new ThreadBusyError(threadId)
-      held.add(threadId)
-    },
-    release(threadId: string): void {
-      held.delete(threadId)
-    }
-  }
 }
 
 interface Shared {
@@ -142,15 +125,10 @@ function facade(
     const state = shared.state
     if (terminalEmitted || state === undefined || state.status !== 'aborted') return
     for (const p of inflight) {
-      if (p.status !== 'completed') {
-        emit(
-          envelope(state, {
-            type: 'tool-call-cancelled',
-            toolCallId: p.call.id,
-            reason: 'aborted'
-          })
-        )
-      }
+      if (p.status === 'completed') continue
+      emit(
+        envelope(state, { type: 'tool-call-cancelled', toolCallId: p.call.id, reason: 'aborted' })
+      )
     }
     emit(envelope(state, { type: 'run-aborted', reason: 'aborted' }))
     shared.queue?.flush()
@@ -163,7 +141,11 @@ function facade(
     async next() {
       if (done) return { value: undefined as never, done: true as const }
       for (;;) {
-        const r = await iterator.next()
+        const r = await iterator.next().catch((err: unknown) => {
+          done = true
+          shared.queue?.flush() // 异常路径也要交付已观察事件（P3-7）
+          throw err
+        })
         if (r.done) {
           done = true
           shared.queue?.flush()
@@ -186,7 +168,11 @@ function facade(
       if (done) throw err
       controller.abort()
       done = true
-      return await iterator.throw(err)
+      try {
+        return await iterator.throw(err)
+      } finally {
+        shared.queue?.flush()
+      }
     },
     async [Symbol.asyncDispose]() {
       await this.return(undefined)
@@ -226,7 +212,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const provider = requireService<ModelProvider>(registry, 'provider')
   const checkpointer = requireService<Checkpointer>(registry, 'checkpointer')
   const deps: LoopDeps = { plugins: options.plugins, tools, model: provider.id } // hook 序 = 注册序
-  const lock = createThreadLock()
+  const held = new Set<string>() // 进程内 per-thread 锁；先锁后 load，ThreadBusyError 优先
 
   const buildCtx = (state: RunState, signal: AbortSignal): RunContext => ({
     runId: state.runId,
@@ -253,7 +239,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     const shared: Shared = {}
 
     async function* inner(): AsyncGenerator<AgentEvent> {
-      lock.acquire(threadId) // 先锁后 load
+      if (held.has(threadId)) throw new ThreadBusyError(threadId)
+      held.add(threadId)
       try {
         const loaded = await checkpointer.load(threadId)
         const { state, isResume } = await prepare(loaded)
@@ -269,7 +256,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
         })
         yield* runLoop(state, ctx, deps, isResume)
       } finally {
-        lock.release(threadId)
+        held.delete(threadId)
       }
     }
 
@@ -282,7 +269,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
         if (loaded === null) {
           const state = createRunState(req.threadId)
           state.principal = req.principal
-          state.messages.push(userMessage(req.input))
+          state.messages.push({ role: 'user', content: [{ type: 'text', text: req.input }] })
           return { state, isResume: false }
         }
         if (!isTerminalStatus(loaded.status)) {
@@ -296,7 +283,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
         loaded.runUsage = { inputTokens: 0, outputTokens: 0 }
         loaded.pendingToolCalls = []
         loaded.pendingApprovals = []
-        loaded.messages.push(userMessage(req.input))
+        loaded.messages.push({ role: 'user', content: [{ type: 'text', text: req.input }] })
         return { state: loaded, isResume: false }
       })
     },
@@ -306,6 +293,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
         if (loaded === null || isTerminalStatus(loaded.status)) {
           throw new ThreadNotResumableError(req.threadId)
         }
+        // running = 崩溃残留；sideEffect 恢复留 v0.3，先拒绝而不是无条件重放（P1-5）
+        if (loaded.status === 'running') throw new ThreadNotResumableError(req.threadId)
         if (loaded.status === 'awaiting-approval' && req.decision !== undefined) {
           const approval = loaded.pendingApprovals.find((a) => a.approvalId === req.approvalId)
           if (approval === undefined) {
