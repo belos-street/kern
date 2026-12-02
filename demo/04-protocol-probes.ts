@@ -64,12 +64,11 @@ function record(probe: string, verdict: string, evidence: string): void {
   if (collisions.length > 0) {
     record(
       'P1 seq 跨 resume 单调性',
-      'CONFIRMED（协议缝隙）',
+      'CONFIRMED（spike 原型；v0.1 已按 F-01 修复）',
       `审批挂起前 checkpoint 未包含 approval-requested 的 seq；resume 后同一 runId 出现重复 seq：` +
         collisions.map((e) => `seq=${e.seq} 在流1=${bySeq.get(e.seq)} / 流2=${e.type}`).join('；') +
         `。流程本身正确（挂起→allow→run-finished=${flowOk}）。` +
-        `02 §5.1「seq run 内单调递增」与「resume 继续递增」在跨流边界不成立；` +
-        `崩溃恢复同理（保存点之间发出的事件 seq 未落盘）。`
+        `该探针只反映 spike 原型；v0.1 core 已按 F-01 先预留 seq 再落盘，并有跨流回归。`
     )
   } else {
     record('P1 seq 跨 resume 单调性', 'NOT-CONFIRMED', `未发现重复 seq；flowOk=${flowOk}`)
@@ -96,10 +95,9 @@ function record(probe: string, verdict: string, evidence: string): void {
   record(
     'P2 自然终止轮计数（R-12）',
     drift ? 'CONFIRMED（spike 落后于文档）' : 'NOT-CONFIRMED',
-    `单轮自然终止后 runStep=${state.runStep}, totalSteps=${state.totalSteps}。` +
-      `02 §3 草图步骤 2 要求计数后再 finalize('done')（R-12 修订：含自然终止轮）；` +
-      `spike run-phase.ts 的自然终止分支未递增，且 64 条测试无一断言 totalSteps。` +
-      `maxTotalSteps 审计口径在 spike 路径少计最后一轮。`
+    drift
+      ? `单轮自然终止后 runStep=${state.runStep}, totalSteps=${state.totalSteps}；spike 未计数，maxTotalSteps 少计最后一轮。`
+      : `单轮自然终止后 runStep=${state.runStep}, totalSteps=${state.totalSteps}；spike 已按 F-04 修复，v0.1 已落地并有回归。`
   )
 }
 
@@ -125,9 +123,9 @@ function record(probe: string, verdict: string, evidence: string): void {
   record(
     'P3 校验失败事件配对',
     message.includes('without started') ? 'CONFIRMED（文档与 spike 不变量矛盾）' : 'NOT-CONFIRMED',
-    `02 §5.1 / 05 §4 规定入参校验失败发 tool-call-completed(ok:false)，且 started 只在真正 execute 时发；` +
-      `spike assertToolEventPairing 反向要求 completed 必有 started，抛出：「${message}」。` +
-      `v0.1 按文档实现校验管线后，复用该不变量函数会误报；07 §4.1 的 span 表也需定义「无 started 的 completed/cancelled」如何建树。`
+    message === ''
+      ? '单向不变量成立：completed(ok:false) 无 started 不再报错（F-03② 已修复，v0.1 已落地）。'
+      : `spike 仍反向要求 completed 必有 started，抛出：「${message}」。`
   )
 }
 
@@ -240,11 +238,12 @@ function record(probe: string, verdict: string, evidence: string): void {
 
   record(
     'P5 in-flight await 时 .return() 收口延迟',
-    withoutAbort > 1000 && withAbort < 200 ? 'CONFIRMED（需补 runtime 规则）' : 'NOT-CONFIRMED',
+    withoutAbort > 1000 && withAbort < 200
+      ? 'CONFIRMED（裸生成器；v0.1 已按 F-02 修复）'
+      : 'NOT-CONFIRMED',
     `流在 await 模型 I/O 时外部 .return()：不 abort=${withoutAbort.toFixed(0)}ms，先 abort=${withAbort.toFixed(0)}ms。` +
       `async generator 的 .return() 排在 pending next() 之后，必须等 in-flight await 完成才执行 finally；` +
-      `02 §3 finally 只写「落盘终态」，未规定 runtime 在消费者断连 / abort 时必须先 abort ctx.signal。` +
-      `真实模型流下，SSE 断连后 fetch 仍跑完（浪费 token），终态落盘与锁释放被拖住。`
+      `该探针只反映裸生成器；v0.1 core 已按 F-02 手写 iterator facade，return/throw 先同步 abort 再委托收口。`
   )
 }
 
