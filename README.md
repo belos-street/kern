@@ -4,7 +4,7 @@
 >
 > 仿 Vite 插件形态的 Agent 基座：内核只保留最小闭环，模型、工具、记忆、沙箱、观测全部插件化
 
-> **状态**：v0.1 已实现（T0 全绿，core 10 文件 / 1730 LOC）；v0.2+ 文档先行
+> **状态**：v0.1 已实现（T0 全绿，core 10 文件 / 1736 LOC）；v0.2+ 文档先行
 > **仓库**：<https://github.com/belos-street/kern>
 > **配套文档**：[设计文档](docs/design/08-路线图与里程碑.md) · [版本升级计划](docs/upgrade/README.md)
 > **项目名**：`Kern`；仓库名 `kern`（被占用时用 `kernjs`）；npm scope `@kernjs/*`
@@ -145,10 +145,13 @@ kern/
 │   └── upgrade/           # 版本执行计划与 todo
 ├── spikes/                # 设计验证子包（自包含 Bun；不是 core）
 ├── demo/                  # review 验证脚本（SSE 聚合 / 沙箱 / 压缩 / 协议探针 / 锁）
-├── src/                   # v0.1 内核源码
-├── plugins/               # v0.1 内置插件；v0.2 抽为 packages/plugin-*（规划）
+├── src/
+│   ├── core/              # 内核 10 文件（≤1800 LOC 门禁）
+│   ├── plugins/           # v0.1 内置插件；v0.2 抽为 packages/plugin-*（规划）
+│   └── tools/             # @kernjs/tools 作者糖（defineTool）
+├── scripts/               # CI 门禁（import 边界 + LOC）
 ├── packages/              # v0.2 起：@kernjs/core、plugin-*、harness、graph（规划）
-└── examples/              # 示例 Agent（CLI 天气助手 → coding agent CLI，规划）
+└── examples/              # 示例 Agent（weather 已落地 → coding agent CLI 规划）
 ```
 
 > `spikes/` 已从 `agent-kernel/spikes` 迁入本仓库，是自包含 Bun 子包，只验证设计假设，不是 core，也不 import `src/`。
@@ -159,8 +162,8 @@ kern/
 `spikes/` 是 v0.1 之前的设计验证子包，覆盖流式中间件、checkpoint 配对、审批恢复、并发调度等高风险假设，**不是产品 core**。
 
 - 位置：`spikes/`，自有 `package.json` / `tsconfig.json` / `bun.lock`。
-- 覆盖：64 条测试（洋葱组合、零 chunk 重试、checkpoint ③/④、principal、审批 allow / deny / expiry、并发工具、事件配对等）。
-- 当前结果：`bun test` 64 pass；`bun run typecheck` 通过；`bun run src/run-task.ts` 5/5 manifests valid。
+- 覆盖：68 条测试（洋葱组合、零 chunk 重试、checkpoint ③/④、principal、审批 allow / deny / expiry、并发工具、事件配对等）。
+- 当前结果：`bun test` 68 pass；`bun run typecheck` 通过；`bun run src/run-task.ts` 5/5 manifests valid。
 
 ```bash
 cd spikes
@@ -176,6 +179,7 @@ bun run src/run-task.ts   # 校验 T1/T2/T2a/T2b/T5 manifest
 `demo/` 是第三轮外部评审（review v2）配套的可行性验证脚本，补齐 spike 未覆盖的高风险机制，**不是 core**：
 
 - 覆盖：SSE 分片聚合（04）、Windows L1 沙箱含进程树 kill / pre-aborted（07）、压缩成对删除（06/03）、协议疑点探针（seq / 计数 / 配对 / abort 延迟）、per-thread 锁（06 §2.3）。
+- demo 04 是**历史 spike 诊断**：探针只反映 `spikes/` 原型；其中 F-01 / F-03② / F-04 已在 v0.1 core 落地并有回归，verdict 为 `NOT-CONFIRMED` 表示该缺口在当前 spike 已修复。
 - demo 04 经相对路径 `../spikes` 驱动 spike 真实代码做诊断；其余自包含、零第三方依赖。
 - 当前结果：`bun run run-all.ts` **5/5 ok**。
 
