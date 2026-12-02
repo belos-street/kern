@@ -13,13 +13,7 @@
 // 运行：bun run 02-sandbox-l1.ts
 
 import { spawnSync } from 'bun'
-import {
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-  existsSync
-} from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -123,10 +117,7 @@ async function pipeStream(
 function createSandbox(workspaceRoot: string) {
   const rootReal = normalizePath(workspaceRoot)
 
-  async function execCode(
-    code: string,
-    opts: SandboxOptions
-  ): Promise<ExecResult> {
+  async function execCode(code: string, opts: SandboxOptions): Promise<ExecResult> {
     const started = performance.now()
     const cwd = resolveWithinRoot(opts.cwd, rootReal)
     const entry = join(tmpdir(), `kern-demo-${randomUUID()}.ts`)
@@ -271,10 +262,7 @@ const envReport = JSON.parse(envProbe.stdout) as {
 }
 assert(envReport.secret === null, '宿主密钥未透传子进程')
 assert(envReport.hasPath, 'PATH 保留（bun 可解析）')
-assert(
-  !isWindows || envReport.hasUserProfile,
-  'Windows USERPROFILE 保留（M-07：home 解析依赖）'
-)
+assert(!isWindows || envReport.hasUserProfile, 'Windows USERPROFILE 保留（M-07：home 解析依赖）')
 
 console.log('[5] cwd 边界：../ 逃逸与根外路径拒绝')
 let pathDenied = 0
@@ -330,14 +318,17 @@ assert(
 console.log('[9] pre-aborted signal：spawn 前短路（M-04）')
 const preController = new AbortController()
 preController.abort()
-const pre = await sandbox.execCode(
-  'await Bun.sleep(5000); console.log("should-not-run")',
-  { ...base, timeoutMs: 15_000, signal: preController.signal }
-)
+const pre = await sandbox.execCode('await Bun.sleep(5000); console.log("should-not-run")', {
+  ...base,
+  timeoutMs: 15_000,
+  signal: preController.signal
+})
 assert(pre.killed && !pre.timedOut, 'killed=true 且非超时')
 assert(pre.stdout === '', '子进程未被 spawn（无输出）')
 assert(pre.durationMs < 500, '短路返回，未等子进程跑满')
 assert(!existsSync(pre.entryPath), '临时文件仍被清理')
 
 rmSync(workspaceRoot, { recursive: true, force: true })
-console.log('\nDEMO 02 PASS: 07 的 L1 沙箱在 Windows 可按文档实现，进程树 kill / env / cwd / 双管道 / pre-aborted 均成立')
+console.log(
+  '\nDEMO 02 PASS: 07 的 L1 沙箱在 Windows 可按文档实现，进程树 kill / env / cwd / 双管道 / pre-aborted 均成立'
+)

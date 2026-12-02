@@ -7,10 +7,15 @@
   "scripts": {
     "dev": "bun run src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test src --path-ignore-patterns=spikes --pass-with-no-tests",
+    "test": "bun test src examples --path-ignore-patterns=spikes --pass-with-no-tests",
     "lint": "oxlint .",
     "format": "oxfmt --write .",
-    "format:check": "oxfmt --check ."
+    "format:check": "oxfmt --check .",
+    "check:core": "bun run scripts/check-core.ts",
+    "check": "bun run scripts/ci.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "latest",

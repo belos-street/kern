@@ -10,9 +10,7 @@
 
 type ToolCall = { id: string; name: string; input: unknown }
 
-type ContentBlock =
-  | { type: 'text'; text: string }
-  | { type: 'tool-use'; call: ToolCall }
+type ContentBlock = { type: 'text'; text: string } | { type: 'tool-use'; call: ToolCall }
 
 type Message =
   | { role: 'system'; content: string }
@@ -95,11 +93,7 @@ function compactView(messages: Message[], opts: CompactOptions): Message[] {
 
   // 策略顺序（doc/09 §2.4）：先便宜的工具结果瘦身，再整段成对删除
   const slimmed = compactable.map((segment) =>
-    segment.map((msg) =>
-      msg.role === 'tool'
-        ? { ...msg, content: '[已省略]' }
-        : msg
-    )
+    segment.map((msg) => (msg.role === 'tool' ? { ...msg, content: '[已省略]' } : msg))
   )
   let view = [...system, ...slimmed.flat(), ...recent.flat()]
 
@@ -107,11 +101,7 @@ function compactView(messages: Message[], opts: CompactOptions): Message[] {
   let dropCount = 0
   while (sizeOf(view) > opts.maxChars && dropCount < slimmed.length) {
     dropCount += 1
-    view = [
-      ...system,
-      ...slimmed.slice(dropCount).flat(),
-      ...recent.flat()
-    ]
+    view = [...system, ...slimmed.slice(dropCount).flat(), ...recent.flat()]
   }
   return view
 }
@@ -163,10 +153,7 @@ const slimView = compactView(canonical, {
 })
 assertPairing(slimView)
 assert(slimView.length === canonical.length, '瘦身不改变消息数量与位置')
-assert(
-  JSON.stringify(slimView[0]) === JSON.stringify(canonical[0]),
-  'system prompt 逐字不变'
-)
+assert(JSON.stringify(slimView[0]) === JSON.stringify(canonical[0]), 'system prompt 逐字不变')
 const assistantUnchanged = slimView.every((msg, i) =>
   msg.role === 'assistant' || msg.role === 'user'
     ? JSON.stringify(msg) === JSON.stringify(canonical[i])
@@ -178,8 +165,7 @@ assert(
   '旧 tool_result 已替换为占位'
 )
 assert(
-  slimView.filter((m) => m.role === 'tool' && m.content !== '[已省略]')
-    .length === 2,
+  slimView.filter((m) => m.role === 'tool' && m.content !== '[已省略]').length === 2,
   '最近 2 轮 tool_result 保留全文'
 )
 
@@ -190,10 +176,7 @@ const tightView = compactView(canonical, {
 })
 assertPairing(tightView)
 assert(sizeOf(tightView) <= 12_000, '视图压到预算内')
-assert(
-  JSON.stringify(tightView[0]) === JSON.stringify(canonical[0]),
-  'system 仍永不压缩'
-)
+assert(JSON.stringify(tightView[0]) === JSON.stringify(canonical[0]), 'system 仍永不压缩')
 const tightToolIds = tightView
   .filter((m): m is Extract<Message, { role: 'tool' }> => m.role === 'tool')
   .map((m) => m.toolCallId)
@@ -201,8 +184,7 @@ assert(
   tightToolIds.every((id) =>
     tightView.some(
       (m) =>
-        m.role === 'assistant' &&
-        m.content.some((b) => b.type === 'tool-use' && b.call.id === id)
+        m.role === 'assistant' && m.content.some((b) => b.type === 'tool-use' && b.call.id === id)
     )
   ),
   '每个保留的 tool_result 都有配对的 tool_use'
@@ -221,4 +203,6 @@ try {
 }
 assert(caught, '单删一侧被配对校验拦截（文档所述高频 bug 成立）')
 
-console.log('\nDEMO 03 PASS: 06/03 的压缩硬约束（成对删除 / system 保留 / 视图语义 / 前缀稳定）可按文档实现')
+console.log(
+  '\nDEMO 03 PASS: 06/03 的压缩硬约束（成对删除 / system 保留 / 视图语义 / 前缀稳定）可按文档实现'
+)

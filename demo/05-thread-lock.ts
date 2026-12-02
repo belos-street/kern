@@ -158,4 +158,6 @@ try {
 }
 assert(threw && !rt.lock.isHeld('t5'), 'work 抛错后锁仍释放')
 
-console.log('\nDEMO 05 PASS: 06 §2.3 的锁规则（先锁后 load / busy 优先 / 挂起释放 / finally 兜底）可按文档实现')
+console.log(
+  '\nDEMO 05 PASS: 06 §2.3 的锁规则（先锁后 load / busy 优先 / 挂起释放 / finally 兜底）可按文档实现'
+)

@@ -124,9 +124,7 @@ async function* providerStream(
         }
       }
     }
-    const rawUsage = chunk.usage as
-      | { prompt_tokens: number; completion_tokens: number }
-      | undefined
+    const rawUsage = chunk.usage as { prompt_tokens: number; completion_tokens: number } | undefined
     if (rawUsage) {
       usage = {
         inputTokens: rawUsage.prompt_tokens,
@@ -145,9 +143,7 @@ async function* providerStream(
   yield { type: 'done', finishReason: reason }
 }
 
-async function collect(
-  chunks: Array<Record<string, unknown>>
-): Promise<ModelChunk[]> {
+async function collect(chunks: Array<Record<string, unknown>>): Promise<ModelChunk[]> {
   const out: ModelChunk[] = []
   for await (const c of providerStream(chunks)) out.push(c)
   return out
@@ -165,7 +161,11 @@ const interleaved: Array<Record<string, unknown>> = [
       {
         delta: {
           tool_calls: [
-            { index: 0, id: 'call_a', function: { name: 'read', arguments: '{"pa' } }
+            {
+              index: 0,
+              id: 'call_a',
+              function: { name: 'read', arguments: '{"pa' }
+            }
           ]
         }
       }
@@ -176,7 +176,11 @@ const interleaved: Array<Record<string, unknown>> = [
       {
         delta: {
           tool_calls: [
-            { index: 1, id: 'call_b', function: { name: 'grep', arguments: '{"q' } }
+            {
+              index: 1,
+              id: 'call_b',
+              function: { name: 'grep', arguments: '{"q' }
+            }
           ]
         }
       }
@@ -203,19 +207,14 @@ const events = await collect(interleaved)
 const started = events.filter((e) => e.type === 'tool-call-started')
 const calls = events.filter((e) => e.type === 'tool-call')
 assert(started.length === 2, '两个 tool-call-started 在参数完成前发出')
-assert(
-  events.indexOf(started[0]) < events.indexOf(calls[0]),
-  'started 先于完整 tool-call'
-)
+assert(events.indexOf(started[0]) < events.indexOf(calls[0]), 'started 先于完整 tool-call')
 assert(calls.length === 2, '聚合出两个完整 ToolCall')
 assert(
-  JSON.stringify((calls[0] as { call: ToolCall }).call.input) ===
-    '{"path":"src/a.ts"}',
+  JSON.stringify((calls[0] as { call: ToolCall }).call.input) === '{"path":"src/a.ts"}',
   'index 0 参数还原正确'
 )
 assert(
-  JSON.stringify((calls[1] as { call: ToolCall }).call.input) ===
-    '{"query":"TODO"}',
+  JSON.stringify((calls[1] as { call: ToolCall }).call.input) === '{"query":"TODO"}',
   'index 1 参数还原正确'
 )
 const done = events.at(-1) as { type: 'done'; finishReason: string }
@@ -244,7 +243,14 @@ try {
         {
           delta: {
             tool_calls: [
-              { index: 0, id: 'call_x', function: { name: 'edit', arguments: '{"path":"a.ts","from":"Hel' } }
+              {
+                index: 0,
+                id: 'call_x',
+                function: {
+                  name: 'edit',
+                  arguments: '{"path":"a.ts","from":"Hel'
+                }
+              }
             ]
           }
         }
@@ -265,13 +271,9 @@ const textEvents = await collect([
   { choices: [{ delta: { content: '，杭州' } }] },
   { choices: [{ delta: {}, finish_reason: 'content_filter' }] }
 ])
+assert(textEvents.filter((e) => e.type === 'text-delta').length === 2, 'text-delta 原样透传')
 assert(
-  textEvents.filter((e) => e.type === 'text-delta').length === 2,
-  'text-delta 原样透传'
-)
-assert(
-  (textEvents.at(-1) as { finishReason: string }).finishReason ===
-    'content-filter',
+  (textEvents.at(-1) as { finishReason: string }).finishReason === 'content-filter',
   'content_filter → content-filter'
 )
 

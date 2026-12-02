@@ -7,17 +7,8 @@
 //   P5 消费者 break 时 .return() 是否等待 in-flight await（02 §3 finally 收口的隐含前提）
 // 运行：bun run 04-protocol-probes.ts（诊断脚本：打印 CONFIRMED / NOT-CONFIRMED，不以退出码判失败）
 
-import {
-  streamRun,
-  resumeRun,
-  type RunOptions
-} from '../spikes/src/run-phase'
-import {
-  MemoryCheckpointer,
-  createState,
-  okResult,
-  type RunState
-} from '../spikes/src/checkpoint-resume'
+import { streamRun, resumeRun, type RunOptions } from '../spikes/src/run-phase'
+import { MemoryCheckpointer, createState, okResult } from '../spikes/src/checkpoint-resume'
 import { assertToolEventPairing } from '../spikes/src/tool-events'
 
 const verdicts: Array<{ probe: string; verdict: string; evidence: string }> = []
@@ -66,34 +57,22 @@ function record(probe: string, verdict: string, evidence: string): void {
     stream2.push({ seq: e.seq, type: e.type })
   }
   const bySeq = new Map(stream1.map((e) => [e.seq, e.type]))
-  const collisions = stream2.filter(
-    (e) => bySeq.has(e.seq) && bySeq.get(e.seq) !== e.type
-  )
+  const collisions = stream2.filter((e) => bySeq.has(e.seq) && bySeq.get(e.seq) !== e.type)
   const last1 = stream1.at(-1)
   const last2 = stream2.at(-1)
-  const flowOk =
-    last1?.type === 'approval-requested' && last2?.type === 'run-finished'
+  const flowOk = last1?.type === 'approval-requested' && last2?.type === 'run-finished'
   if (collisions.length > 0) {
     record(
       'P1 seq 跨 resume 单调性',
       'CONFIRMED（协议缝隙）',
       `审批挂起前 checkpoint 未包含 approval-requested 的 seq；resume 后同一 runId 出现重复 seq：` +
-        collisions
-          .map(
-            (e) =>
-              `seq=${e.seq} 在流1=${bySeq.get(e.seq)} / 流2=${e.type}`
-          )
-          .join('；') +
+        collisions.map((e) => `seq=${e.seq} 在流1=${bySeq.get(e.seq)} / 流2=${e.type}`).join('；') +
         `。流程本身正确（挂起→allow→run-finished=${flowOk}）。` +
         `02 §5.1「seq run 内单调递增」与「resume 继续递增」在跨流边界不成立；` +
         `崩溃恢复同理（保存点之间发出的事件 seq 未落盘）。`
     )
   } else {
-    record(
-      'P1 seq 跨 resume 单调性',
-      'NOT-CONFIRMED',
-      `未发现重复 seq；flowOk=${flowOk}`
-    )
+    record('P1 seq 跨 resume 单调性', 'NOT-CONFIRMED', `未发现重复 seq；flowOk=${flowOk}`)
   }
 }
 
@@ -145,9 +124,7 @@ function record(probe: string, verdict: string, evidence: string): void {
   }
   record(
     'P3 校验失败事件配对',
-    message.includes('without started')
-      ? 'CONFIRMED（文档与 spike 不变量矛盾）'
-      : 'NOT-CONFIRMED',
+    message.includes('without started') ? 'CONFIRMED（文档与 spike 不变量矛盾）' : 'NOT-CONFIRMED',
     `02 §5.1 / 05 §4 规定入参校验失败发 tool-call-completed(ok:false)，且 started 只在真正 execute 时发；` +
       `spike assertToolEventPairing 反向要求 completed 必有 started，抛出：「${message}」。` +
       `v0.1 按文档实现校验管线后，复用该不变量函数会误报；07 §4.1 的 span 表也需定义「无 started 的 completed/cancelled」如何建树。`
@@ -159,7 +136,6 @@ function record(probe: string, verdict: string, evidence: string): void {
   const cp = new MemoryCheckpointer()
   const makeOptions = (decision: 'allow' | 'deny'): RunOptions => {
     let modelCalls = 0
-    let executed = false
     return {
       model: async () => {
         modelCalls += 1
@@ -180,10 +156,7 @@ function record(probe: string, verdict: string, evidence: string): void {
           }
           return decision
         },
-        execute: async () => {
-          executed = true
-          return okResult('edited')
-        }
+        execute: async () => okResult('edited')
       },
       checkpointer: cp
     }
@@ -249,10 +222,7 @@ function record(probe: string, verdict: string, evidence: string): void {
 
   // 真实场景：消费者已收到首个事件，流正在 await 模型 I/O；
   // 此时外部（abort handler / SSE 断连）调用 .return() 要求收口
-  async function measureReturn(
-    signal?: AbortSignal,
-    onCancel?: () => void
-  ): Promise<number> {
+  async function measureReturn(signal?: AbortSignal, onCancel?: () => void): Promise<number> {
     const it = slowStream(signal)[Symbol.asyncIterator]()
     await it.next() // 'first'
     const pending = it.next() // 生成器进入 await（模拟模型流等待下一 chunk）
@@ -266,15 +236,11 @@ function record(probe: string, verdict: string, evidence: string): void {
 
   const withoutAbort = await measureReturn()
   const controller = new AbortController()
-  const withAbort = await measureReturn(controller.signal, () =>
-    controller.abort()
-  )
+  const withAbort = await measureReturn(controller.signal, () => controller.abort())
 
   record(
     'P5 in-flight await 时 .return() 收口延迟',
-    withoutAbort > 1000 && withAbort < 200
-      ? 'CONFIRMED（需补 runtime 规则）'
-      : 'NOT-CONFIRMED',
+    withoutAbort > 1000 && withAbort < 200 ? 'CONFIRMED（需补 runtime 规则）' : 'NOT-CONFIRMED',
     `流在 await 模型 I/O 时外部 .return()：不 abort=${withoutAbort.toFixed(0)}ms，先 abort=${withAbort.toFixed(0)}ms。` +
       `async generator 的 .return() 排在 pending next() 之后，必须等 in-flight await 完成才执行 finally；` +
       `02 §3 finally 只写「落盘终态」，未规定 runtime 在消费者断连 / abort 时必须先 abort ctx.signal。` +
