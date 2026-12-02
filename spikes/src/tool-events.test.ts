@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { okResult, type ToolCall } from './checkpoint-resume'
+import { failResult, okResult, type ToolCall } from './checkpoint-resume'
 import {
   assertToolEventPairing,
   cancelledEvent,
@@ -157,5 +157,27 @@ describe('cancelled events', () => {
       cancelledEvent(call, 'denied'),
     ]
     assertToolEventPairing(events)
+  })
+})
+
+describe('one-way pairing invariant (F-03)', () => {
+  test('validation-failure completed without started is legal', () => {
+    const events: ToolEvent[] = [
+      {
+        type: 'tool-call-completed',
+        call,
+        result: failResult('VALIDATION_FAILED', 'city is required'),
+      },
+    ]
+    expect(() => assertToolEventPairing(events)).not.toThrow()
+  })
+
+  test('started still requires exactly one terminal', () => {
+    const events: ToolEvent[] = [
+      { type: 'tool-call-started', toolCallId: 'call-1', name: 'bash' },
+    ]
+    expect(() => assertToolEventPairing(events)).toThrow(
+      'tool-call-started without matching terminal: call-1',
+    )
   })
 })

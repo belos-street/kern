@@ -1,22 +1,11 @@
-import type {
-  Message,
-  Principal,
-  ToolCall,
-  ToolResult,
-  Usage
-} from './protocol.ts'
+import type { Message, Principal, ToolCall, ToolResult, Usage } from './protocol.ts'
 
 /**
  * run 的生命周期状态。
  * 加载到 'running' 表示上一次进程留下的崩溃残留；
  * 'awaiting-approval' 是唯一可正常暂停的非终态。
  */
-export type RunStatus =
-  | 'running'
-  | 'awaiting-approval'
-  | 'done'
-  | 'error'
-  | 'aborted'
+export type RunStatus = 'running' | 'awaiting-approval' | 'done' | 'error' | 'aborted'
 
 /**
  * resume 的重入点。
@@ -98,10 +87,7 @@ const INITIAL_USAGE: Usage = {
 }
 
 /** 创建一个新 run 的初始状态；runId 默认随机生成。 */
-export function createRunState(
-  threadId: string,
-  runId: string = crypto.randomUUID()
-): RunState {
+export function createRunState(threadId: string, runId: string = crypto.randomUUID()): RunState {
   return {
     version: 1,
     threadId,
@@ -210,10 +196,7 @@ export function assertMessagePairing(state: RunState): void {
   }
 }
 
-function optionalSum(
-  left: number | undefined,
-  right: number | undefined
-): number | undefined {
+function optionalSum(left: number | undefined, right: number | undefined): number | undefined {
   if (left === undefined && right === undefined) return undefined
   return (left ?? 0) + (right ?? 0)
 }

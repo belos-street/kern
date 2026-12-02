@@ -508,6 +508,39 @@ describe('event envelope', () => {
   })
 })
 
+describe('step counting (F-04)', () => {
+  test('natural termination turn counts toward totalSteps', async () => {
+    const script = scriptedModel([{ text: 'hello', toolCalls: [] }])
+    const state = createRun('t1')
+    const options: RunOptions = {
+      model: script.model,
+      tools: makeTools(),
+      checkpointer: new MemoryCheckpointer(),
+    }
+
+    await collect(streamRun(state, options))
+    expect(state.runStep).toBe(1)
+    expect(state.totalSteps).toBe(1)
+  })
+
+  test('tool turn plus natural termination both count', async () => {
+    const script = scriptedModel([
+      { text: '', toolCalls: [bashCall] },
+      { text: 'final', toolCalls: [] },
+    ])
+    const state = createRun('t1')
+    const options: RunOptions = {
+      model: script.model,
+      tools: makeTools(),
+      checkpointer: new MemoryCheckpointer(),
+    }
+
+    await collect(streamRun(state, options))
+    expect(state.totalSteps).toBe(2)
+    assertRunInvariants(state)
+  })
+})
+
 describe('lifecycle hooks', () => {
   test('suspended / resume / end hooks are called', async () => {
     const script = scriptedModel([
@@ -815,7 +848,9 @@ describe('expiry and terminal stream', () => {
     await collect(streamRun(state, options))
     expect(script.calls()).toBe(3)
     expect(state.status).toBe('done')
-    expect(state.runStep).toBe(0)
+    // 新 run 重置 runStep 从 0 起，自然终止轮计 1（F-04）；totalSteps 跨 run 累计
+    expect(state.runStep).toBe(1)
+    expect(state.totalSteps).toBe(3)
     expect(state.runId).not.toBe(oldRunId)
   })
 })

@@ -5,15 +5,11 @@ import type {
   Principal,
   ToolCall,
   ToolOutputDelta,
+  ToolResult,
+  ToolSpec,
   Usage
 } from './protocol.ts'
-import type {
-  Checkpointer,
-  PendingApproval,
-  PendingCall,
-  RunLimits,
-  RunState
-} from './state.ts'
+import type { Checkpointer, PendingApproval, PendingCall, RunLimits, RunState } from './state.ts'
 
 /** 插件服务注册表；插件之间只通过服务名消费，不静态 import。 */
 export interface ServiceRegistry {
@@ -85,4 +81,19 @@ export interface ToolContextFactory {
     principal?: Principal
     permissions: PermissionSet
   }
+}
+
+/**
+ * core 唯一接受的注册工具形态（design 05 §7）。
+ * spec 持有 JSON Schema（协议层唯一真源）；validate 由作者侧 defineTool 编译。
+ */
+export interface RegisteredTool {
+  spec: ToolSpec
+  validate(input: unknown): { ok: true; value: unknown } | { ok: false; error: string }
+  timeoutMs: number
+  concurrencySafe: boolean
+  requiresApproval?: boolean
+  sideEffect?: 'idempotent' | 'non-idempotent'
+  tags?: string[]
+  execute(input: unknown, ctx: ToolContext): Promise<ToolResult>
 }

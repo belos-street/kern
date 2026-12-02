@@ -1,12 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { AssistantMessage, ToolMessage } from './protocol.ts'
-import {
-  addUsage,
-  assertMessagePairing,
-  createRunState,
-  failResult,
-  okResult
-} from './state.ts'
+import { addUsage, assertMessagePairing, createRunState, failResult, okResult } from './state.ts'
 
 const assistantWithCall: AssistantMessage = {
   role: 'assistant',
@@ -90,27 +84,21 @@ describe('assertMessagePairing', () => {
     const state = createRunState('thread-1', 'run-1')
     state.messages = [toolResultMessage]
 
-    expect(() => assertMessagePairing(state)).toThrow(
-      'orphan tool_result: call-1'
-    )
+    expect(() => assertMessagePairing(state)).toThrow('orphan tool_result: call-1')
   })
 
   test('rejects a missing tool_result when nothing is pending', () => {
     const state = createRunState('thread-1', 'run-1')
     state.messages = [assistantWithCall]
 
-    expect(() => assertMessagePairing(state)).toThrow(
-      'missing tool_result: call-1'
-    )
+    expect(() => assertMessagePairing(state)).toThrow('missing tool_result: call-1')
   })
 
   test('rejects duplicate tool_result', () => {
     const state = createRunState('thread-1', 'run-1')
     state.messages = [assistantWithCall, toolResultMessage, toolResultMessage]
 
-    expect(() => assertMessagePairing(state)).toThrow(
-      'duplicate tool_result: call-1'
-    )
+    expect(() => assertMessagePairing(state)).toThrow('duplicate tool_result: call-1')
   })
 
   test('rejects pending work at a terminal state', () => {

@@ -107,23 +107,14 @@ export type ToolMessage = {
   content: ContentBlock[]
 }
 
-export type Message =
-  | SystemMessage
-  | UserMessage
-  | AssistantMessage
-  | ToolMessage
+export type Message = SystemMessage | UserMessage | AssistantMessage | ToolMessage
 
 /**
  * 模型结束原因。
  * 'error' 不能当正常回答：必须按 ProviderError 处理；
  * 'length' 可能截断 tool-call 参数，不能直接执行半截调用。
  */
-export type FinishReason =
-  | 'stop'
-  | 'tool-calls'
-  | 'length'
-  | 'content-filter'
-  | 'error'
+export type FinishReason = 'stop' | 'tool-calls' | 'length' | 'content-filter' | 'error'
 
 /**
  * Provider 产出的流式 chunk。
@@ -176,3 +167,14 @@ export type ToolOutputDelta = {
 
 /** wrapToolCall 前置闸门的决策；deny 归一为 failResult，不 abort run。 */
 export type ToolDecision = 'allow' | 'deny'
+
+/**
+ * 一轮模型调用的聚合结果；由 callModel 从 ModelChunk 流聚合而来。
+ * usage 是本轮增量；text 是拼接后的完整文本。
+ */
+export type ModelResponse = {
+  text: string
+  toolCalls: ToolCall[]
+  usage: Usage
+  finishReason: FinishReason
+}

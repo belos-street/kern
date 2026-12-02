@@ -60,7 +60,7 @@ export class BudgetExceededError extends KernelError {
   }
 }
 
-/** 调用方传入的 principal 与 RunState 持久化值不一致；不静默覆盖。 */
+/** 调用方传入的 principal 与 RunState 持久化值不一致；不静默覆盖（v0.2 启用）。 */
 export class PrincipalMismatchError extends KernelError {
   constructor(threadId: string) {
     super(`principal mismatch for thread: ${threadId}`, 'PRINCIPAL_MISMATCH')
@@ -109,8 +109,5 @@ export class ToolSuspended extends Error {
 
 /** 兼容 DOMException 的 AbortError 与自定义 AbortError。 */
 export function isAbortError(error: unknown): error is AbortError {
-  return (
-    error instanceof AbortError ||
-    (error instanceof Error && error.name === 'AbortError')
-  )
+  return error instanceof AbortError || (error instanceof Error && error.name === 'AbortError')
 }

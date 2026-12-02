@@ -154,6 +154,9 @@ export function assertToolEventPairing(events: ToolEvent[]): void {
     }
   }
 
+  // 单向不变量（F-03②）：只查「started ⇒ 恰一终结」。
+  // 反向不成立：入参校验失败发 completed(ok:false)、审批 deny/过期发 cancelled，
+  // 都发生在真正 execute 之前，没有 started 是合法的，不得反向要求 completed ⇒ started。
   for (const [toolCallId, count] of started) {
     const terminals =
       (completed.get(toolCallId) ?? 0) +
@@ -163,12 +166,6 @@ export function assertToolEventPairing(events: ToolEvent[]): void {
       throw new Error(
         `tool-call-started without matching terminal: ${toolCallId}`,
       )
-    }
-  }
-
-  for (const [toolCallId] of completed) {
-    if (!started.has(toolCallId)) {
-      throw new Error(`tool-call-completed without started: ${toolCallId}`)
     }
   }
 }

@@ -421,6 +421,9 @@ async function* runLoop(
           text: turn.text,
           toolCalls: [],
         })
+        // 自然终止也是一个 turn：先计数，避免 maxTotalSteps 少算最后一轮（F-04）
+        state.runStep += 1
+        state.totalSteps += 1
         finalize(state, 'done')
         await checkpoint(state, 'terminal', options)
         await options.onRunEnd?.(state)

@@ -1,6 +1,6 @@
 import type { KernelError, ProviderError, ToolPipelineError } from './errors.ts'
 import type { FinishReason, ToolCall, ToolResult, Usage } from './protocol.ts'
-import type { RunPhase } from './state.ts'
+import type { RunPhase, RunState } from './state.ts'
 
 /**
  * 所有事件共有的信封。
@@ -24,7 +24,7 @@ export type AgentEvent = EventEnvelope &
   (
     | { type: 'run-started'; threadId: string }
     // resume 进入；phase 是断点重入点
-    | { type: 'run-resumed'; phase: RunPhase }
+    | { type: 'run-resumed'; threadId: string; phase: RunPhase }
     | { type: 'turn-started'; runStep: number }
     // 模型文本增量；内核原样透传，节流在消费者侧
     | { type: 'text-delta'; delta: string }
@@ -70,14 +70,14 @@ export type AgentEvent = EventEnvelope &
         expiresAt?: number
       }
     | { type: 'turn-finished'; runStep: number }
-    // run 正常结束；usageDelta / runUsage / threadUsage 三种口径
+    // run 正常结束；usageDelta / runUsage / threadUsage 三种口径（M-05 必填）
     | {
         type: 'run-finished'
         output: string
-        finishReason?: FinishReason
-        usageDelta?: Usage
-        runUsage?: Usage
-        threadUsage?: Usage
+        finishReason: FinishReason
+        usageDelta: Usage
+        runUsage: Usage
+        threadUsage: Usage
       }
     // abort 是控制流，不带 error 字段
     | { type: 'run-aborted'; reason?: string }
@@ -87,3 +87,24 @@ export type AgentEvent = EventEnvelope &
         error: KernelError | ProviderError | ToolPipelineError
       }
   )
+
+/** 去掉信封的事件体 union（分布式 Omit）；envelope helper 据此保留字面量 type。 */
+export type AgentEventBody = AgentEvent extends infer E
+  ? E extends AgentEvent
+    ? Omit<E, keyof EventEnvelope>
+    : never
+  : never
+
+/**
+ * F-01：先递增 state.seq 预留序号再构造信封。
+ * 挂起/终态事件先 envelope → checkpoint → yield，跨 suspend/resume 不重复。
+ */
+export function envelope(state: Pick<RunState, 'runId' | 'seq'>, body: AgentEventBody): AgentEvent {
+  state.seq += 1
+  const env: EventEnvelope = {
+    runId: state.runId,
+    seq: state.seq,
+    timestamp: Date.now()
+  }
+  return { ...env, ...body } as AgentEvent
+}
