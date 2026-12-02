@@ -8,7 +8,7 @@
 
 | 版本 | 主题 | 验收 | 状态 | 计划 |
 | --- | --- | --- | --- | --- |
-| v0.1 | 最小闭环 | T0：CLI 天气 Agent | 进行中 | [v0.1](v0.1.md) |
+| v0.1 | 最小闭环 | T0：CLI 天气 Agent | 已完成 | [v0.1](v0.1.md) |
 | v0.2a | harness 前半 | T1 / T2 / T2a | 未开始 | [v0.2a](v0.2a.md) |
 | v0.2b | harness 后半 | T2b / T3 / T4 | 未开始 | [v0.2b](v0.2b.md) |
 | v0.3 | harness-safe | T5 / T7（含 T7b） | 未开始 | [v0.3](v0.3.md) |
@@ -32,9 +32,9 @@ v1.x  Kern Graph：独立编排层，不反向依赖 core
 
 ## 当前状态
 
-- **v0.1 进行中**：包初始化、协议类型、`RunState` / `PendingCall` / `PendingApproval`、`MemoryCheckpointer`、消息配对不变量与基础测试已完成。
-- **v0.1 未完成**：hooks 管线、Agent Loop、openai-compatible Provider、工具执行管线、thread 锁、CLI、天气 Agent、T0 全绿。
-- **v0.2a 及之后**：未开始。不要提前实现 v0.2 / v0.3 的审批、压缩、子 agent 或 OTel。
+- **v0.1 已完成**：协议冻结（含完整 `AgentHooks`）、钩子管线、Agent Loop（五保存点 + phase 重入 + F-01 seq 预留）、工具执行管线（F-03 单向配对 / F-07 超时外层 / F-13 并发上限）、openai-compatible Provider（SSE 聚合 / finishReason / 错误三分类）、内存 Checkpointer 插件、进程内 thread 锁（F-02 facade / M-01 断连合成）、CLI 天气 Agent、T0 录制回放全绿。core 10 文件 / 1730 LOC（≤1800 门禁）。
+- **v0.1 退出验收**：`bun run check` 全绿（typecheck / test / lint / format / import 边界 + LOC）；T0 五条回放用例通过；spikes 68 / demo 5/5 保持绿。
+- **v0.2a 及之后**：未开始。HITL 审批 deny/expiry、崩溃恢复（running 重试）、SQLite、OTel、压缩、子 agent 仍属后续版本，core 仅冻结签名占位。
 
 ## 执行规则
 
@@ -43,3 +43,4 @@ v1.x  Kern Graph：独立编排层，不反向依赖 core
 3. **不夹带**：一个版本只做本版范围；发现设计缺口先回写对应 design 文档，再加进下一版计划。
 4. **文档回写**：每版结束更新本目录状态、`08` 里程碑与受影响设计文档；历史 review 保留原文，不追改。
 5. **验证优先**：每版至少有一个可回放的 T 任务或 manifest；不用「能聊天」当验收。
+6. **core LOC 预算演进**：1800 是跨版本硬门禁。v0.1 收尾 1730 行，余量约 70 行。后续版本向 core 加功能必须遵守「**机制进 core，policy 进插件**」——core 只加最小机制（`wrapToolExecution` 洋葱、`running` 崩溃恢复等），审批规则 / 重试策略 / 压缩 / 路由 / 子 agent 编排 / 沙箱 / 文件工具 / Checkpointer 实现全进插件 / harness。每版启动前先核算 core 增量预算；若无法在余量内以机制形式落地，先回写 [08 §6](../design/08-路线图与里程碑.md) 重议门禁口径，再动代码。详见 [v0.1 实现回写](v0.1.md#实现回写v01-落地) 与 v0.2a/b/0.3 各自的 core LOC 约束段。

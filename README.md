@@ -4,7 +4,7 @@
 >
 > 仿 Vite 插件形态的 Agent 基座：内核只保留最小闭环，模型、工具、记忆、沙箱、观测全部插件化
 
-> **状态**：设计阶段（文档先行，随实现迭代优化）
+> **状态**：v0.1 已实现（T0 全绿，core 10 文件 / 1730 LOC）；v0.2+ 文档先行
 > **仓库**：<https://github.com/belos-street/kern>
 > **配套文档**：[设计文档](docs/design/08-路线图与里程碑.md) · [版本升级计划](docs/upgrade/README.md)
 > **项目名**：`Kern`；仓库名 `kern`（被占用时用 `kernjs`）；npm scope `@kernjs/*`
