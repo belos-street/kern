@@ -119,6 +119,7 @@ graph TB
 | [09-harness层设计](docs/design/09-harness层设计.md) | coding agent 插件集 + preset、契约表、T1-T8 任务集 | 提纲 |
 | [10-扩展能力与编排层](docs/design/10-扩展能力与编排层.md) | core 边界、LangGraph-like 编排层蓝图、后续能力地图 | 提纲 |
 | [版本升级计划](docs/upgrade/README.md) | 按版本拆分的执行 todo、依赖与退出标准 | 执行计划 |
+| [core 源码导读](docs/core/README.md) | 10 个文件的关系、逐函数职责、四条端到端调用链、改动落点 | v0.1 已对齐 |
 
 ## 技术栈
 
@@ -141,7 +142,9 @@ graph TB
 kern/
 ├── README.md              # 本文件
 ├── docs/
-│   ├── design/            # 设计文档 01–10（已迁入）
+│   ├── design/            # 设计文档 01–10（为什么这样设计）
+│   ├── core/              # 源码导读：文件关系 / 函数职责 / 调用链
+│   ├── review/            # 复核报告（历史记录，不追改）
 │   └── upgrade/           # 版本执行计划与 todo
 ├── spikes/                # 设计验证子包（自包含 Bun；不是 core）
 ├── demo/                  # review 验证脚本（SSE 聚合 / 沙箱 / 压缩 / 协议探针 / 锁）
