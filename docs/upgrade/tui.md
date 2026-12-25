@@ -197,8 +197,8 @@ type AssistantBlock =
 | T3c | 状态栏组件：`packages/tui/src/StatusFooter.tsx` + `.test.tsx`（测试由强模型写契约，实现由本地 Qwen 写） | 本地 Qwen + 强模型测试 | `--max-turns 12` | [x] |
 | T4 | 最小扩展运行时（纯内存聚合版）：`packages/cli/src/extensions/runner.ts` + `.test.ts`（强模型写测试契约） | 本地 Qwen 一次通过 | `--max-turns 10` | [x] |
 | T5 | 输入框组件：`packages/tui/src/EditorInput.tsx` + `.test.tsx`（强模型写测试契约） | 本地 Qwen 一次通过 | `--max-turns 10` | [x] |
-| T6 | `<App>` 外壳与 `interactive` 模式接线：跨包集成与生命周期 | 强模型写（或本地 Qwen 出草稿后强 review） | `--max-turns 25` | [ ] |
-| T7 | 总验收与真实模型 dogfooding 体验（在终端跑起 Kern TUI 再让它给自己加个功能） | 你 + 我（强模型） | - | [ ] |
+| T6 | `<App>` 外壳与 `interactive` 模式接线：跨包集成与生命周期 | 强模型写（并修复真实 PTY 实测问题） | - | [x] |
+| T7 | 全量验收 + 真实 PTY 端到端测试（本地 Qwen + 扩展工具 + `/plugins` + 退出码 0） | 强模型执行 | - | [x] |
 
 > 设计说明：T1 / T2 / T3b / T3c / T4 / T5 都是「边界清晰、接口给定、测试可机械判定对错」的小切片，适合本地 Qwen；T3a 涉及包管理器与 tsconfig（已用 Bun 1.4 + Ink 8 + React 19 实测验证），用固定脚本最稳；T6 涉及异步订阅、闭包新鲜度与 Ink 卸载生命周期，最适合交给我直接实现（或用本地模型打草稿再由我重写关键部分）。
 
@@ -716,3 +716,28 @@ bun run packages/cli/src/cli.ts --interactive \
 - `Review T1` —— 我会读取该切片改动、跑测试、指出问题并直接在分支上修（或给你修改清单）；
 - `T1 review 过了，帮我提交并更新 tui.md 的 TODO 勾选` —— 我会按提交规范原子提交（带上对应 scope），并把 `tui.md` 总表里的 `[ ]` 改为 `[x]`；
 - 依次重复 T1 → T2 → T3a → T3b → T3c → T4 → T5 → T6 → T7，就像走一条流水线。
+
+---
+
+### 9. 首次完整 Dogfooding 执行复盘（T0～T7 实际结果记录）
+
+全部 TODO 已闭环完成，最终 `bun run check` **162 条测试全过**，并在真实 PTY（伪终端）里用本地 `qwen/qwen4-35b-a3b` 跑通了「状态栏显示插件状态 → `/plugins` 弹窗 → 本地模型自主调用扩展工具 `get_current_time` → `/exit` 退出码 0」的完整链路。关键数据与结论：
+
+| 切片 | 分工方式 | 实际耗时 / 结果 | 复盘要点 |
+| --- | --- | --- | --- |
+| T1 `stats-provider.ts` | 本地模型自己写实现 + 测试 | 94s / 6 回合完成；逻辑 100% 对，但出现尾逗号、import 缺 `.ts` 后缀 | 暴露根 `check` 脚本没带 `format:check`、`AGENTS.md` 风格摘要缺尾逗号与 import 后缀规则。强模型补齐门禁与 `AGENTS.md` 硬约束后，T3b~T5 格式全部一次过 |
+| T2 `adapter.ts` | 本地模型自己写实现 + 400 行测试 | 265s 撞 `--max-turns 20` 安全刹车（退出码 2）；**`adapter.ts` 实现本身 22 测试 + 独立脚本全过** | 小模型卡在自写长测试文件的 TS 严格类型上（`AssistantMessage` 跨包 import 错包、`noUncheckedIndexedAccess` 判空），反复修测试耗掉 13 轮，甚至用 Python 脚本绕过单点 `edit`。后续单独喂精确 TS 报错的超小任务中，本地模型 2 次 `edit` 即修好全部 3 个错误 |
+| T3b / T3c（思考块 + 状态栏） | **强模型写测试契约 → 本地模型只写实现** | **65s 一次通过**，退出码 0 | 分工调整后效率质变；强模型 Review 只补了一处遗漏的嵌套 `<Text>` 阈值变色 |
+| T4 `ExtensionRunner` | 强模型写测试契约 → 本地模型写实现 | **117s 一次通过**，本地模型主动跑全仓 `bun run check` 报 146 过 | 纯内存聚合逻辑干净（`#` 私有字段、短路顺序准确） |
+| T5 `EditorInput` | 强模型写测试契约 → 本地模型写实现 | **67s 一次通过** | 模型严守「不改测试文件」纪律，发现测试文件本身格式不合规时主动报告而不是擅改 |
+| T6 / T7 集成与验收 | 强模型写控制器、接线、视图集成与真实 PTY 测试 | 全量 162 测试 + 真实 PTY E2E 全过 | 真实 PTY 抓出单元测试测不到的 3 个 Ink 8 运行时行为（见下） |
+
+**真实 PTY 实测抓出的三个 Ink 8 关键问题（已修进代码）**：
+1. **`CI=true` 让 Ink 进入非交互模式**：开发机或沙箱环境只要带 `CI=true`，Ink 即使检测到 TTY 也不实时刷屏（只在退出时一次性输出）。`mountTuiApp` 显式传 `interactive: true` 解决。
+2. **粘贴合并换行问题**：`"/plugins\r"` 一次写入时 `useInput` 收到的是 `{ input: "/plugins\r", key.return: false }`。`EditorInput` 改用 `valueRef` 镜像最新缓冲并拆分 `input` 内换行处理提交。
+3. **进程退出句柄残留**：`main()` 正常 resolve 后 Bun 进程因残留流/网络句柄不自然结束；CLI 入口 `import.meta.main` 显式 `process.exit(exitCode)` 保证 TUI 退出干净利落（`main()` 函数仍返回退出码供测试）。
+
+**核心经验（后续 dogfooding 沿用）**：
+- 最优分工是 **强模型写「契约 + 严格类型正确的测试」，本地模型写「小实现」**，跨层生命周期与集成由强模型把关；
+- 给本地模型派活前先把「测试写法上的 TS 陷阱（如跨包类型位置、`noUncheckedIndexedAccess`）」用现成测试文件挡掉；
+- `--max-turns` 语义已改为允许跑满前 N 轮工具、在第 N+1 次工具请求时刹车（避免模型想跑最后验证命令时被拦在门外）。

@@ -2,7 +2,7 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：v0.2 核心闭环已实现（99 条测试，支持 `.env`、本地模型、思考流输出与 dogfooding 安全护栏）。
+> 状态：v0.2 已实现（162 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
@@ -32,8 +32,12 @@
 | | `src/tools/*` | `read` / `write` / `edit` / `bash` 内置工具 |
 | | `src/system-prompt.ts` | 基础规则 + 工具清单 + cwd + `AGENTS.md` |
 | | `src/agent-session.ts` | `AgentSession`：Agent + 持久化 + 工具 + prompt |
-| | `src/print-mode.ts` | print（文本）与 JSON（每事件一行 JSONL）输出 |
+| | `src/print-mode.ts` | print（文本，支持 `--thinking` / `--show-tools`）与 JSON 输出 |
+| | `src/interactive/{adapter,stats-provider,controller}.ts` | 事件归约、Token/缓存/上下文统计与纯 TS 交互控制器 |
+| | `src/modes/interactive-mode.ts` | 交互模式入口（TTY 挂载 Ink，非 TTY 自动回落 print） |
+| | `src/extensions/{runner,loader}.ts` | `ExtensionRunner` 最小扩展宿主（工具 / `beforeToolCall` / `setStatus`）与加载器 |
 | | `src/cli.ts` | 命令行入口与参数解析 |
+| `@kern/tui`（React Ink 视图包） | `src/{ThinkingBlock,StatusFooter,EditorInput,ChatView,App}.tsx` | 纯 props 驱动的视图组件；只有本包依赖 `ink` / `react` |
 | | `src/env.ts` | 零依赖 `.env` / `.env.local` 加载（不覆盖 shell 环境变量） |
 
 更细的契约、事件顺序与设计取舍见 [docs/architecture.md](docs/architecture.md)。
@@ -91,7 +95,9 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 
 | 选项 | 说明 |
 | --- | --- |
-| `-p`, `--print` | 文本模式（默认） |
+| `-i`, `--interactive` | React Ink 交互 TUI 模式（TTY 下不传 prompt 也会自动进入） |
+| `--extension <path>` | 加载扩展文件（可重复指定；`<cwd>/.kern/extensions/` 下扩展自动加载） |
+| `-p`, `--print` | 文本模式（显式指定时优先走文本模式，不被无 prompt 默认 TUI 影响） |
 | `--json` / `--mode <text\|json>` | 输出模式（显式 `--json` / `--mode` 优先于 `-p`，不会互相覆盖回 text） |
 | `--thinking` | text 模式下流式打印思考过程（TTY 灰色显示，非 TTY 用 `▸ 思考过程` 前缀） |
 | `--show-tools` | text 模式下把工具调用与耗时摘要写到 stderr（stdout 保持纯回答文本） |
@@ -116,6 +122,68 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 字段按 PI 的树形协议（`id` / `parentId`）设计，v0.1 只实现单分支追加与恢复；分支 / fork / compaction 见路线图。
 
 **退出码约定**：`0` 正常完成；`1` 模型 / 请求错误；`2` 达到 `--max-turns` 上限安全停止（非报错）；`130` 用户按 `Ctrl+C` 优雅中断（第一次 Ctrl+C 触发 `abort()` 停掉模型流与 bash 子进程并保留已生成会话，再按一次强制退出）。
+
+## 交互 TUI 模式（React Ink）
+
+直接在终端启动（TTY 下不带 `-p` 也会自动进入 TUI；管道/重定向等非 TTY 环境会自动回落到 print 模式，不会误挂载 Ink）：
+
+```bash
+# 用 .env 里的云端模型
+bun run cli -i
+
+# 用本地 LM Studio 的 Qwen + 挂载一个示例扩展
+bun run cli -i \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key \
+  --extension examples/extensions/hello-status.ts
+```
+
+界面包含：
+- **消息与思考块**：思考内容在生成时默认流式展开、完成后折叠成 `▸ 已思考 Xs · N 字`；工具执行显示为简洁状态卡片（运行中黄 `◌`、成功绿 `✓`、失败红 `✗` + 参数摘要与耗时）。
+- **双行底部状态栏**：
+  - 第 1 行：`↑输入 ↓输出 R缓存读取 CH缓存命中率（无上报显示 CH—） ctx 上下文占比/窗口`，右侧模型名；上下文占比 `>70%` 黄、 `>90%` 红。
+  - 第 2 行：`工作目录 (git 分支) · 扩展 N 个 · 各扩展自报状态文本`。
+- **按键与斜杠命令**：
+
+| 操作 | 行为 |
+| --- | --- |
+| 空闲时回车 | 发送新 prompt（`session.prompt`） |
+| 运行中回车 | 作为 **steering 插话**排入（当前助手回合结束后注入） |
+| `Esc` | 优先关闭 `/plugins` 等弹窗；无弹窗时中断当前模型流与正在跑的 bash |
+| `Tab` 或 `/thinking` | 循环切换思考显示：`auto`（生成时展开/完折叠）→ `expand`（全展开）→ `hide`（隐藏） |
+| `/plugins` / `/tools` | 弹出面板查看已加载扩展（含注册的工具）与当前可用工具 |
+| `/new` | 清空当前内存对话上下文（保留已落盘的会话 JSONL 文件） |
+| `/help` / `/exit` | 查看帮助 / 退出 TUI |
+| `Ctrl+C` | 运行中：中断当前任务；空闲时：退出 TUI |
+
+## 最小扩展机制（插件化、不污染内核）
+
+扩展宿主是 `cli` 里的 `ExtensionRunner`（`packages/cli/src/extensions/`），**`@kern/agent` 和 `@kern/ai` 代码零改动**：
+- 放置位置：把扩展文件放进项目的 `.kern/extensions/*.ts`（自动加载），或用 `--extension <路径>` 显式指定（可重复多个）。
+- 扩展写法：默认导出一个 `factory(api)` 函数，可用三个 API：
+  - `api.registerTool(tool)`：注册自定义工具（并入模型可用工具列表，`/tools` 可见）；
+  - `api.onBeforeToolCall(handler)`：拦截危险工具调用（返回 `{ block: true, reason }`，首个 block 短路，支持 `terminate`）；
+  - `api.setStatus(key, text)`：往 TUI 状态栏写一小段状态文本（传 `undefined` 移除）。
+- 最小示例（仓库自带 `examples/extensions/hello-status.ts`，注册状态栏文本和一个 `get_current_time` 工具）：
+
+```ts
+import type { ExtensionFactory } from './packages/cli/src/extensions/runner.ts'
+
+const extension: ExtensionFactory = (api) => {
+  api.setStatus('my-ext', 'my-ext: ready')
+  api.registerTool({
+    name: 'my_tool',
+    label: 'My Tool',
+    description: '示例工具',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({ content: [{ type: 'text', text: 'hello' }], details: undefined })
+  })
+}
+export default extension
+```
+
+扩展同时作用于 **print、JSON、交互 TUI 三种模式**（如上面的示例扩展也可以在 `-p` 模式下用自然语言让它调 `get_current_time`）。
 
 ## 🐶 项目特色：核心层打底，后续 Dogfooding 自举进化
 
@@ -153,8 +221,8 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 | --- | --- |
 | 几十家 Provider、模型目录、OAuth、images/classifier | 单个 OpenAI-compatible 适配器 + faux |
 | system prompt 分段与工具声明写入 transcript（`sections` / `toolsAdded` / `toolsRemoved`） | `{ systemPrompt, messages, tools }` 独立字段，请求时组装 |
-| `pi-tui`、交互模式 | 仅 print / JSON 模式 |
-| extensions / skills / prompt templates / themes / packages | 无（扩展点先在 `AgentOptions` 的 hooks 上） |
+| `pi-tui`、交互模式 | 基于 React Ink 的极简 TUI（思考折叠、工具卡片、双行状态栏、steer、Esc 中断、斜杠命令） |
+| extensions / skills / prompt templates / themes / packages | 最小扩展运行时（`registerTool` / `onBeforeToolCall` / `setStatus`）；skills/themes/packages 未含 |
 | compaction / branch_summary / context_edit / fork / RPC | session 格式预留树字段，仅单分支追加与恢复 |
 | pi-schema（完整 JSON Schema 校验与类型转换） | 手写 JSON Schema 子集校验，严格类型不做转换 |
 | thinking level / max tokens 等模型能力矩阵 | 仅透传 `maxTokens` / `temperature` |
@@ -174,7 +242,7 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 
 ```bash
 bun run check        # typecheck + lint + format:check + test
-bun test packages    # 99 条测试
+bun test packages    # 162 条测试（含 TUI 组件与交互控制器测试）
 bun run typecheck
 bun run lint
 bun run format
@@ -189,7 +257,9 @@ kern/
 ├── packages/
 │   ├── ai/       @kern/ai
 │   ├── agent/    @kern/agent
-│   └── cli/      @kern/cli
+│   ├── cli/      @kern/cli（含扩展宿主与交互控制器）
+│   └── tui/      @kern/tui（React Ink 纯视图组件，ink/react 依赖隔离于此）
+├── examples/extensions/     # 示例扩展（hello-status.ts）
 ├── docs/
 │   ├── architecture.md        # 当前架构契约 + SVG 架构图（assets/architecture.svg）
 │   ├── teaching/              # 小白 HTML 教程 + 可运行示例
@@ -207,7 +277,8 @@ kern/
 完整插件化方案、优先级与包拆分原则见 [docs/upgrade/README.md](docs/upgrade/README.md)。概要：
 
 - **M4**：`--continue` 会话恢复、插件系统 `ExtensionRunner`（宿主在 `cli`，内核 0 改动）+ 审批 / `.env` 保护扩展、`@kern/tools` 可选工具包与 Skills 渐进加载
-- **M5**：新包 `@kern/tui` 基于 **React Ink** 的 TUI（依赖隔离在该包，借鉴 PI 布局与双行状态栏：插件状态、token 与缓存命中率、上下文占比）与交互模式、compaction 压缩与会话树分支
+- ~~**M5a（已实现）**~~：新包 `@kern/tui` 基于 React Ink 的交互 TUI（依赖隔离、思考折叠、双行状态栏）+ 最小 `ExtensionRunner`（已用 dogfooding 方式完成，见 `docs/upgrade/tui.md` 第八节复盘）
+- **M5b（下一步）**：compaction 上下文压缩与会话树分支 / `--continue`、`ExtensionRunner` 生命周期事件扩展与热加载、`skills` 渐进加载
 - **M6**：MCP 客户端插件、Anthropic Messages 第二 Provider（验证 `Models` 与事件协议中立性）
 - **M7**：RPC 模式与更完整的 SDK 导出、system prompt 写入 transcript
 

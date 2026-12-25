@@ -10,15 +10,16 @@
 
 ### Monorepo（Bun Workspaces）
 
-本项目已经是 monorepo：根目录 `package.json` 声明了 `"workspaces": ["packages/*"]`，内含三个 workspace 包：
+本项目已经是 monorepo：根目录 `package.json` 声明了 `"workspaces": ["packages/*"]`，内含四个 workspace 包：
 
 - `@kern/ai`（`packages/ai`）：无任何运行时依赖。
 - `@kern/agent`（`packages/agent`）：依赖 `"@kern/ai": "workspace:*"`。
-- `@kern/cli`（`packages/cli`）：依赖 `"@kern/ai"`、`"@kern/agent"`（均为 `workspace:*`）。
+- `@kern/tui`（`packages/tui`）：React Ink 纯视图包，仅本包含运行时依赖 `ink` 与 `react`（不依赖其他 workspace 包）。
+- `@kern/cli`（`packages/cli`）：依赖 `"@kern/ai"`、`"@kern/agent"`、`"@kern/tui"`（均为 `workspace:*`），通过 `@kern/tui` 间接使用视图组件，不直接 import `ink` / `react`。
 
-Bun 安装后会在 `packages/agent/node_modules/@kern/`、`packages/cli/node_modules/@kern/` 下放指向兄弟包的软链接；`tsconfig.json` 的 `paths` 也直接映射到源码 `src/index.ts`，所以改底层源码无需先 build 就能生效。这与 PI 官方 monorepo（`packages/ai`、`packages/agent`、`packages/coding-agent` 等）的组织方式一致。
+Bun 安装后会在各包的 `node_modules/@kern/` 下放指向兄弟包的软链接；`tsconfig.json` 的 `paths` 也直接映射到源码 `src/index.ts`，所以改底层源码无需先 build 就能生效。这与 PI 官方 monorepo（`packages/ai`、`packages/agent`、`packages/coding-agent` 等）的组织方式一致。
 
-后续专用组件**应该**作为新的 workspace 包加入，而不是塞进现有包：例如 `@kern/tui`（`packages/tui`，终端渲染）、可选工具包（`packages/tools`：grep / glob / git / web-fetch）、MCP 客户端包、权限审批或 Git 快照扩展包（以 `cli` 为宿主的插件包）。通用原则与拆分边界见 [docs/upgrade/README.md](./upgrade/README.md)。
+后续专用组件**应该**作为新的 workspace 包加入，而不是塞进现有包：例如可选工具包（`packages/tools`：grep / glob / git / web-fetch）、MCP 客户端包、权限审批或 Git 快照扩展包（以 `cli` 为宿主的插件包）。通用原则与拆分边界见 [docs/upgrade/README.md](./upgrade/README.md)。
 
 规约：
 
@@ -177,10 +178,37 @@ JSONL 文件结构：
 
 - `text`：把 `message_update` 里的 `text_delta` 直接写到 stdout，结束后补换行；出现错误时往 stderr 写 `Error: ...` 并返回退出码 1。可选 `thinking: true`（`--thinking`）流式打印思考内容（TTY 下用 `\x1b[2m\x1b[90m` 暗色并在结束/转正文时恢复 `\x1b[0m`），可选 `showTools: true`（`--show-tools`）把工具开始参数摘要与结束耗时/成败写到 stderr。
 - `json`：每个 `AgentEvent` 一行 JSON；`message_update` 会剥掉 cumulative `partial` 快照，只保留 `assistantMessageEvent`（对齐 PI JSON 模式减少体积的做法）。
-- `cli.ts`：手写参数解析（无依赖），支持 `-p` / `--json` / `--mode` / `--thinking` / `--show-tools` / `--max-turns` / `--model` / `--base-url` / `--api-key` / `--no-api-key` / `--list-models` / `--cwd` / `--session` / `--help`；显式 `--json` / `--mode` 优先于 `-p`（记录 `modeExplicit` 防止顺序覆盖）；`--session` 时默认沿用会话 header 里的 `cwd`；启动前校验工作目录存在且为目录，否则退出码 1 且不建会话文件。`bash.ts` 也会在 spawn 前校验 `cwd` 存在，避免 `posix_spawn` 返回误导性的 `'bash' ENOENT` 错误给模型。
+- `cli.ts`：手写参数解析（无依赖），支持 `-p` / `--json` / `--mode` / `--thinking` / `--show-tools` / `--max-turns` / `-i`（`--interactive`）/ `--extension` / `--model` / `--base-url` / `--api-key` / `--no-api-key` / `--list-models` / `--cwd` / `--session` / `--help`；在 TTY 下不传 prompt 也会自动进入交互模式；显式 `--json` / `--mode` 优先于 `-p`（记录 `modeExplicit` 防止顺序覆盖）；`--session` 时默认沿用会话 header 里的 `cwd`；启动前校验工作目录存在且为目录，否则退出码 1 且不建会话文件。`bash.ts` 也会在 spawn 前校验 `cwd` 存在，避免 `posix_spawn` 返回误导性的 `'bash' ENOENT` 错误给模型。
 - **护栏与优雅退出（只在 `cli` 层实现，`agent` 0 改动）**：`--max-turns <n>` 通过订阅 `turn_start` 计数，并在 `agentOptions.beforeToolCall` 里在 `turnCount > maxTurns`（前 N 轮工具已执行完，第 N+1 次又请求工具）时返回 `{ block: true, terminate: true }` 拦截该批工具并跳过后续自动 LLM 调用，干净结束循环，返回退出码 `2` 并在 stderr 说明原因。`SIGINT`（Ctrl+C）注册一次性监听器：第一次调用 `session.abort()` 优雅中止流与子进程（退出码 `130`），第二次强制退出。`print-mode.ts` 对 `stopReason === 'aborted'` 的消息单独处理为退出码 `130`，不再往 stderr 打 `Error: Request was aborted`。
 - `.env`（`src/env.ts`）：Bun 会自动加载当前目录的 `.env`；`loadEnvFiles()` 额外兜底项目根目录的 `.env` / `.env.local` 与当前目录 `.env.local`，且**从不覆盖已有 shell 环境变量**。模型优先级：`--model` > `KERN_MODEL` > `DEFAULT_MODEL` > `gpt-4o-mini`。
 - 本地模型：用 `--base-url http://127.0.0.1:1234/v1`（LM Studio）或 `http://127.0.0.1:11434/v1`（Ollama）指定端点，`--no-api-key` 传入空字符串 `''` 阻断 Provider 内部对 `OPENAI_API_KEY` 的兜底，避免把云端密钥发给本地服务。
+
+### 4.6 交互 TUI 与扩展运行时（`@kern/tui` + `cli` 交互/扩展模块）
+
+结构（依赖单向，`ai` 与 `agent` 仍然 0 运行时依赖、0 插件代码）：
+
+```
+@kern/tui (packages/tui)：React Ink 纯视图组件 + mountTuiApp（封装 Ink render）
+   ↑ workspace 依赖（@kern/cli 只依赖 @kern/tui，不直接 import react / ink）
+@kern/cli：
+  - src/interactive/adapter.ts         AgentEvent → ChatBlock[] 不可变归约（T2 自举产物）
+  - src/interactive/stats-provider.ts  Token / CH 缓存命中率 / 上下文占比纯函数（T1 自举产物）
+  - src/interactive/controller.ts      InteractiveController 纯 TS 控制器（不依赖 React，可单测）
+  - src/modes/interactive-mode.ts      TTY 挂载 @kern/tui、非 TTY 回落 print、30ms 合帧更新
+  - src/extensions/runner.ts           ExtensionRunner：工具聚合 / onBeforeToolCall 短路 / setStatus（T4 自举产物）
+  - src/extensions/loader.ts           .kern/extensions 自动发现 + --extension 路径加载
+```
+
+关键契约与真实 PTY 实测踩坑结论：
+
+- **思考块时间线**：`adapter.ts` 按 `(assistantSeq, contentIndex)` 归约 thinking / text 块（`key` 为 `th-<seq>-<idx>` / `tx-<seq>-<idx>`），工具块 key 为 `tool-<toolCallId>`（并行工具乱序结束原地更新、保持源顺序）；`tool_execution_start/end` 不受 `activeAssistant` 限制。控制器按「一次 assistant 回合组 + 其后的工具执行」分组挂进 `entries`（用户消息来自 `message_start` role=user，避免手动回显与事件回显重复）。
+- **思考折叠三态**：`thinkingMode` 为 `'auto' | 'expand' | 'hide'`（`/thinking` 或 `Tab` 循环切换）：`auto` 在 streaming 时展开、完成折叠成 `▸ 已思考 Xs · N 字`；`expand` 全展开；`hide` 不渲染思考块。
+- **输入与快捷键**：运行中回车调用 `agent.steer()`（插话），空闲时调用 `session.prompt()`；`Esc` 优先关闭弹窗（`/plugins` `/tools` `/help` 等），否则 `session.abort()`；空闲时 `Ctrl+C` 退出、运行中 `Ctrl+C` 中断。
+- **Ink 8 三个必须注意的实测行为**（已在代码里处理）：
+  1. **CI 环境变量陷阱**：Ink 8 `resolveInteractiveOption` 检测到 `CI=true` 时，即使 stdout 是 TTY 也默认走非交互缓存分支（界面只在退出 unmount 时一次性写出来）。`mountTuiApp` 显式传 `interactive: true` 覆盖（因为上层已做 TTY 门槛）。
+  2. **粘贴 / 同批字节合并**：Ink 8 把同一批到达的 `"/plugins\r"` 合并成单个 `input` 字符串（`key.return=false`）。`EditorInput` 用 `valueRef` 同步镜像最新缓冲，并对 `input` 内的 `\r`/`\n` 拆分提交（首段接上当前缓冲立即 `onSubmit`）。
+  3. **进程收尾**：`mountTuiApp` 传 `exitOnCtrlC: false` 让快捷键走我们自己的中断/退出逻辑；CLI 入口 `import.meta.main` 最后显式 `process.exit(exitCode)`（`main()` 本身仍返回退出码供测试），防止残留句柄让 TUI 退出后进程挂住。
+- **扩展契约（`ExtensionAPI`）**：扩展文件默认导出 `factory(api)`，可调用 `api.registerTool(tool)`、`api.onBeforeToolCall(handler)`（首个 `block: true` 短路，支持可选 `terminate`）、`api.setStatus(key, text | undefined)`（更新状态栏第二行扩展标签并触发 `onChange` 刷新 UI）。加载来源：`<cwd>/.kern/extensions/` 下非 `.test.` 的 `.ts/.tsx/.js/.mjs` 文件（自动发现，按文件名排序）+ 可重复传的 `--extension <path>`。CLI 把扩展工具合并进内置工具，并在 `agentOptions.beforeToolCall` 中先查 `--max-turns` 护栏再跑 `runner.runBeforeToolCall`，因此 print / JSON / TUI 三种模式共享同一套插件机制。`--max-turns` 语义为允许前 N 轮工具正常执行（`turnCount > maxTurns` 才拦截第 N+1 次工具请求），退出码 `2`。
 
 ## 5. 设计决策记录
 
@@ -214,6 +242,9 @@ JSONL 文件结构：
 | `packages/coding-agent/src/core/system-prompt.ts` | `packages/cli/src/system-prompt.ts` |
 | `packages/coding-agent/src/core/tools/{read,write,edit,bash}.ts` | `packages/cli/src/tools/{read,write,edit,bash}.ts` |
 | `packages/coding-agent/src/modes/print-mode.ts` | `packages/cli/src/print-mode.ts` |
+| `packages/tui/src/components/*`（PI 自研差分终端组件） | `packages/tui/src/{ThinkingBlock,StatusFooter,EditorInput,ChatView,App}.tsx`（Ink 纯视图实现） |
+| `packages/coding-agent/src/modes/interactive/*` | `packages/cli/src/{interactive/controller.ts,modes/interactive-mode.ts}`（纯 TS 控制器 + 挂载层） |
+| `packages/coding-agent/src/core/extensions/*`（PI 扩展运行时） | `packages/cli/src/extensions/{runner.ts,loader.ts}`（最小扩展宿主） |
 
 ## 7. 后续演进方向
 

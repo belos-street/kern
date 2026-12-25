@@ -12,6 +12,7 @@ alwaysApply: true
 
 ```
 @kern/cli  →  @kern/agent  →  @kern/ai
+@kern/cli  →  @kern/tui   （@kern/tui 是纯视图包，不 import @kern/cli）
 ```
 
 1. `@kern/ai`（`packages/ai`）：
@@ -20,8 +21,9 @@ alwaysApply: true
 2. `@kern/agent`（`packages/agent`）：
    - 只负责 `Agent` 状态机、`agentLoop`、`AgentEvent`、steer/followUp 队列、工具调度与少量函数式 hooks；
    - **禁止** import `@kern/cli`，不感知 `SessionManager`、内置工具实现、`process.stdout` 渲染或 CLI 参数。
-3. `@kern/cli`（`packages/cli`）及未来 `packages/tui`、插件包：
-   - 负责 harness 组装（会话持久化、system prompt、工具集、交互与扩展宿主）；
+3. `@kern/cli`（`packages/cli`）与 `@kern/tui`（`packages/tui`）及插件包：
+   - `@kern/cli` 负责 harness 组装（会话持久化、system prompt、工具集、交互控制器与 `ExtensionRunner` 扩展宿主）；
+   - `@kern/tui` 是纯视图包（React Ink 组件 + `mountTuiApp` 封装），**只收 props 与回调**，禁止 import `@kern/cli`；`ink` / `react` 运行时依赖只允许出现在 `@kern/tui`，`ai` / `agent` 保持 0 运行时依赖；
    - TUI、extensions、MCP 等扩展能力**只能加在 `cli` 或独立 workspace 包**，禁止放进 `agent` 或 `ai`。
 
 ## 二、内核极简与「不污染」原则

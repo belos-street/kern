@@ -70,3 +70,9 @@
 - **结论**：核心层由人工 + 强模型打底后，后续外围功能（TUI 组件、统计器、事件归约器、扩展 Runner 等）采用 dogfooding 自举开发：由 Kern + 本地模型编写小切片，本地测试作硬裁判，强模型 review diff 修改后合入。为支撑该模式，CLI 层新增 `--max-turns <n>`（用 `beforeToolCall` 返回 `terminate: true` 刹车，退出码 2，不改 `agent`）与 `SIGINT` 优雅中断（`session.abort()`，退出码 130，第二次 Ctrl+C 强制退出）。
 - **理由**：既减少云端 token 消耗，又能用真实开发任务检验 Kern 自身的 harness 缺陷；安全护栏防止本地模型陷入无上限工具调用死循环及硬杀残留子进程。
 - **日期**：2026-12-25
+
+## D12 · 首次 Dogfooding 全流程完成：固化「强模型测试契约 + 本地模型实现」分工与 TUI/扩展最小实现
+
+- **结论**：完成 T0~T7 TUI 全链路自举开发并合入。组件与纯函数切片（T1/T2/T3b/T3c/T4/T5）全部由本地 Qwen 写实现（多数一次过），测试契约由强模型编写或 review 修正；`InteractiveController`、`mountTuiApp` 视图集成与 `cli` 接线由强模型写。工程侧：根 `check` 加入 `format:check`；`AGENTS.md` 明确无尾逗号与 `.ts` 后缀；`--max-turns` 改为前 N 轮工具允许执行、第 N+1 次请求拦截；引入最小 `ExtensionRunner`（宿主在 `cli`，`registerTool`/`onBeforeToolCall`/`setStatus`）与 `.kern/extensions` 自动发现及 `--extension` 参数，对 print/JSON/TUI 三模式统一生效。真实 PTY 测试确认 `mountTuiApp` 须传 `interactive: true`（防 `CI=true` 让 Ink 不实时刷新）与 `exitOnCtrlC: false`，`EditorInput` 处理合并换行输入，`cli` 入口显式 `process.exit`。
+- **理由**：首次实践证实小激活本地模型自写长测试文件容易陷入严格 TS 类型循环，改为「强模型供测试、本地模型填实现」后三个组件/模块均在 65~117 秒内一次通过，且内核保持 0 污染。
+- **日期**：2026-12-25
