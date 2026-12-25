@@ -190,7 +190,7 @@ type AssistantBlock =
 | 编号 | 任务与产物（文件白名单） | 执行者 | 单任务护栏 | 状态 |
 | --- | --- | --- | --- | --- |
 | T0 | 建立干净开发分支与基线（不新增代码） | 你（手动） | - | [ ] |
-| T1 | 统计纯函数：`packages/cli/src/interactive/stats-provider.ts` + `.test.ts` | 本地 Qwen | `--max-turns 15` | [ ] |
+| T1 | 统计纯函数：`packages/cli/src/interactive/stats-provider.ts` + `.test.ts` | 本地 Qwen | `--max-turns 15` | [x] |
 | T2 | 事件归约器：`packages/cli/src/interactive/adapter.ts` + `.test.ts` | 本地 Qwen | `--max-turns 20` | [ ] |
 | T3a | `@kern/tui` 包脚手架与 Ink 依赖安装 + 冒烟测试（依赖与 tsconfig 不走模型） | 你（手动命令） | - | [ ] |
 | T3b | 思考块组件：`packages/tui/src/ThinkingBlock.tsx` + `.test.tsx`（+ `index.ts` 导出行） | 本地 Qwen | `--max-turns 15` | [ ] |
