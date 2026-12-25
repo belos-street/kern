@@ -1,0 +1,20 @@
+# 变更文档目录（docs/changes/）
+
+当需求命中 `.agents/rules/spec-first.md` 闸门时，在这里按 change-id 建子目录存放三层变更文档：
+
+```text
+docs/changes/<YYYYMMDD-kebab主题>/
+├── proposal.md   # 为什么做、目标/非目标、方案权衡、影响面、验收标准
+├── design.md     # 怎么做、层边界符合性、涉及文件、文档同步点、风险
+└── tasks.md      # 按依赖拆解的实现任务与验收点
+```
+
+## 约定
+
+- **change-id 格式**：`YYYYMMDD-<kebab主题>`，如 `20261225-tui-render`。
+- **模板**：复制 `docs/templates/change/` 下的三个文件并替换占位符。
+- **状态流转**：`proposal.md` 头部「状态」先写 `草稿`，用户确认后改为 `已确认` 再动 `packages/` 代码。
+- **归档原则**：变更完成后文档保留在本目录不删除，作为决策与演进历史；架构事实仍同步维护在 `docs/architecture.md`。
+- **机器校验（可选）**：执行一次 `git config core.hooksPath .githooks` 即可启用 `commit-msg` 校验；也可以在 CI 或手动用 `bun scripts/check-spec-first.mjs <提交信息文件>` 校验。
+
+当前尚无归档变更目录（首个变更从这里开始）。

@@ -1,0 +1,60 @@
+# 决策记录（Decisions Log）
+
+> 本文件记录 Kern 项目中**已敲定、需长期遵守**的技术与流程决策，供真人与 LLM 共读。
+> LLM 承接任务前应先阅读本文件；做出新的重要决策时按 `D<编号> · <标题>` 追加到末尾（只追加、不覆盖）。
+
+---
+
+## D1 · AI 配置目录采用 `.agents/`
+
+- **结论**：AI 规则与技能统一存放于根目录 `.agents/`（`rules/` + `workflows/` + `skills/` + `memory/`）。
+- **理由**：与 `skill-kit`（grimoire）生态一致，跨工具通用，方便用 grimoire 管理与更新 skills。
+- **日期**：2026-12-25
+
+## D2 · 根目录 `AGENTS.md` 为 AI 协作总入口
+
+- **结论**：`AGENTS.md` 只放导航、红线和索引，长内容外链到 `docs/` 与 `.agents/`；索引中的文件必须真实存在。
+- **理由**：符合跨工具约定与 `ai-collab-system-bootstrap` 规范，避免入口膨胀成文档大杂烩。
+- **日期**：2026-12-25
+
+## D3 · 项目文档统一存放在 `docs/`（不改名成 `doc/`）
+
+- **结论**：本项目使用 `docs/` 作为唯一文档根目录，下分 `architecture.md`(+`assets/`)、`teaching/`、`upgrade/`、`changes/`、`templates/`。不新建 skill 默认的 `doc/` 目录，也不另建重复的 `docs/plan/`（升级计划统一在 `docs/upgrade/`）。
+- **理由**：仓库既有 `docs/` 与用户明确指定的路径（`docs/teaching`、`docs/upgrade`）都在 `docs/` 下，避免两套文档目录分裂。
+- **日期**：2026-12-25
+
+## D4 · AI 写作与协作体系来自 skill-kit，按 Bun monorepo 裁剪
+
+- **结论**：skills 通过 grimoire 安装 `belos-street`、`grill-me`、`frontend-design`、`ai-collab-system-bootstrap` 到 `.agents/skills/`；不安装 i18n / API 客户端 / antd 等与 coding agent CLI 无关的规则；`project_rules.md` 额外指向 belos-street 的 `doc-writing-guidelines.md` 约束教学写作。
+- **理由**：只装本项目真正用得上的技能与规则，减少上下文噪音；保持 `belos-street` 的代码与文档写作规范来源单一。
+- **日期**：2026-12-25
+
+## D5 · 项目转向模仿 PI 的极简三层架构，旧草案归档在分支
+
+- **结论**：放弃旧 v0.1「钩子管线 + 插件内核」草案；旧代码与设计保留在分支 `archive/v0.1-draft`（commit `281546f`）。`main` 按 `ai → agent → cli` 三层重建。
+- **理由**：用户决定转向 PI 架构做极简模仿学习；归档分支保证旧资料可查又不干扰新架构。
+- **日期**：2026-12-25
+
+## D6 · Agent Loop 不放插件注册表，扩展靠函数式回调组合
+
+- **结论**：`agentLoop` 只保留 `convertToLlm`、`transformContext`、`beforeToolCall`、`afterToolCall`、`getSteeringMessages`、`getFollowUpMessages` 等函数式回调；未来插件系统在 harness（`cli`）层组合回调与监听 `AgentEvent` 实现，不污染 `agent` / `ai`。
+- **理由**：对齐 PI 的核心设计（扩展宿主在 `coding-agent` 的 extensions 运行时，不在 `agent-core`），保持内核最小。
+- **日期**：2026-12-25
+
+## D7 · Bun Workspaces Monorepo + 零运行时依赖 + JSON Schema 校验
+
+- **结论**：根 `package.json` 用 `"workspaces": ["packages/*"]` 组织 `@kern/ai`、`@kern/agent`、`@kern/cli`；内部依赖用 `workspace:*`，`tsconfig.json` paths 指向源码。工具参数用纯 JSON Schema 对象，校验器手写子集（严格类型不转换）；运行时零第三方依赖。
+- **理由**：与 PI monorepo 结构一致；工具参数协议以 JSON Schema 为唯一真源，减少 schema 库依赖。
+- **日期**：2026-12-25
+
+## D8 · 模型配置走 `.env`，本地模型走 OpenAI-compatible 端点 + `--no-api-key`
+
+- **结论**：`.env`（已被 `.gitignore` 忽略）存放 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`DEFAULT_MODEL`；CLI 同时支持 `KERN_MODEL` 与 `DEFAULT_MODEL`，并提供 `--no-api-key` 阻断本地调用误带云端 key。本地 LM Studio 用 `http://127.0.0.1:1234/v1`，Ollama 用 `http://127.0.0.1:11434/v1`。
+- **理由**：一个 OpenAI-compatible 适配器同时覆盖云端与本地服务；显式 `--no-api-key` 避免 `.env` 中的云端密钥被发给本地端点。
+- **日期**：2026-12-25
+
+## D9 · Session 格式预留 `id/parentId` 树，v0.1 只跑单分支且不落盘失败助手消息
+
+- **结论**：JSONL session 第一行为 `{"type":"session","version":1,...}` header，后续为 `message` entry；恢复时以最后一条 entry 为叶节点。`error`/`aborted` 的助手消息不写入会话文件。
+- **理由**：字段与 PI 的树形协议对齐，后续加 fork / compaction 无需迁移格式；跳过失败响应避免恢复后污染模型上下文。
+- **日期**：2026-12-25

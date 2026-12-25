@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "skills": {
+    "belos-street": {
+      "source": "/Users/belos/code/personal/skill-kit/skills/belos-street",
+      "mode": "copy",
+      "entryFile": "skill.md",
+      "installedAt": "2026-12-25T07:12:55.178Z",
+      "hash": "8e246373b43c9119221c2a24b12feb030485c1c2aea8799322232047e4d64780"
+    },
+    "grill-me": {
+      "source": "/Users/belos/code/personal/skill-kit/skills/grill-me",
+      "mode": "copy",
+      "entryFile": "SKILL.md",
+      "installedAt": "2026-12-25T07:12:55.184Z",
+      "hash": "c481c06dc68ffb7a133153c55da254bed00a30e3a69c41a5ec15596f969f3019"
+    },
+    "frontend-design": {
+      "source": "/Users/belos/code/personal/skill-kit/skills/frontend-design",
+      "mode": "copy",
+      "entryFile": "skill.md",
+      "installedAt": "2026-12-25T07:12:55.189Z",
+      "hash": "0097f89aad70711263494fddd97f35fba5748dc8cb93a44703aad92a497dfceb"
+    },
+    "ai-collab-system-bootstrap": {
+      "source": "/Users/belos/code/personal/skill-kit/skills/ai-collab-system-bootstrap",
+      "mode": "copy",
+      "entryFile": "skill.md",
+      "installedAt": "2026-12-25T07:12:55.201Z",
+      "hash": "5114e9b9514c0e397b4dc612468a2ba651586c06e7cb736b907300bc80d4ec28"
+    }
+  }
+}
