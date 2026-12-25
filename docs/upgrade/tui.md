@@ -167,3 +167,533 @@ type AssistantBlock =
 - **阶段 1（Ink 对话骨架）**：消息流、流式思考块 + 正式回答块、基础输入框、Esc 中断、steer/followUp、`/exit` `/new` `/thinking`。
 - **阶段 2（双行 Footer + 统计）**：Token 累计、缓存命中率（`CH`）、上下文占比（按 70% / 90% 变色）、模型名、cwd/git 分支。
 - **阶段 3（插件联动）**：接入 `ExtensionRunner` 的 `getLoadedExtensions()` 与 `setStatus`，实现 `/plugins` 与 `/tools` 面板、扩展快捷键与自定义状态栏组件。
+
+---
+
+## 八、Dogfooding 自改进执行计划（TODO + 命令清单）
+
+> 本节是一套**你可以逐条复制执行**的自举开发计划：用 Kern 驱动你本地的 Qwen 来写 Kern 的 TUI 功能，跑通测试后交给我（强模型）review 修改。
+> 配套护栏已经内置在 CLI 里（无需再改内核）：
+> - `--max-turns <n>`：防止本地模型陷入死循环无限调工具，超限安全停止并返回退出码 `2`（不是报错崩溃）；
+> - `Ctrl+C`：第一次触发 `session.abort()` 优雅停止当前模型流与 bash 子进程（退出码 `130`），保留已生成的会话账本；卡住时再按一次强制退出。
+
+### 0. 怎么用这份清单（纪律与节奏）
+
+1. **一次只执行一个任务**：跑完该任务的命令 → 跑它的「硬验收」→ 检查 `git status` 有没有越界改文件 → **叫我 review**（直接说「Review T1」即可）→ 我审完或改完并确认全过后，再提交进入下一项。
+2. **千万不要一口气把 T1~T6 全跑完再叫我**：那样多个切片的问题会混在同一个 diff 里，强模型 review 和回滚都会很痛苦。
+3. **状态勾选**：每完成一项 review 和提交，把下面表格里的 `[ ]` 改成 `[x]`。
+4. 所有 `bun run cli` 命令都在 kern 仓库根目录 `/Users/belos/code/personal/kern` 执行；若换终端位置，用 `git -C /Users/belos/code/personal/kern rev-parse --show-toplevel` 确认根路径。
+5. CLI 已加 `--max-turns` 与 `SIGINT` 保护，且拦截违规越界改动在 Review 阶段兜底——但我仍建议本地模型只在指定白名单文件内工作。
+
+### 1. 总 TODO 计划表
+
+| 编号 | 任务与产物（文件白名单） | 执行者 | 单任务护栏 | 状态 |
+| --- | --- | --- | --- | --- |
+| T0 | 建立干净开发分支与基线（不新增代码） | 你（手动） | - | [ ] |
+| T1 | 统计纯函数：`packages/cli/src/interactive/stats-provider.ts` + `.test.ts` | 本地 Qwen | `--max-turns 15` | [ ] |
+| T2 | 事件归约器：`packages/cli/src/interactive/adapter.ts` + `.test.ts` | 本地 Qwen | `--max-turns 20` | [ ] |
+| T3a | `@kern/tui` 包脚手架与 Ink 依赖安装 + 冒烟测试（依赖与 tsconfig 不走模型） | 你（手动命令） | - | [ ] |
+| T3b | 思考块组件：`packages/tui/src/ThinkingBlock.tsx` + `.test.tsx`（+ `index.ts` 导出行） | 本地 Qwen | `--max-turns 15` | [ ] |
+| T3c | 状态栏组件：`packages/tui/src/StatusFooter.tsx` + `.test.tsx`（+ `index.ts` 导出行） | 本地 Qwen | `--max-turns 15` | [ ] |
+| T4 | 最小扩展运行时（纯内存聚合版）：`packages/cli/src/extensions/runner.ts` + `.test.ts` | 本地 Qwen | `--max-turns 20` | [ ] |
+| T5 | 输入框组件：`packages/tui/src/EditorInput.tsx` + `.test.tsx`（+ `index.ts` 导出行） | 本地 Qwen | `--max-turns 18` | [ ] |
+| T6 | `<App>` 外壳与 `interactive` 模式接线：跨包集成与生命周期 | 强模型写（或本地 Qwen 出草稿后强 review） | `--max-turns 25` | [ ] |
+| T7 | 总验收与真实模型 dogfooding 体验（在终端跑起 Kern TUI 再让它给自己加个功能） | 你 + 我（强模型） | - | [ ] |
+
+> 设计说明：T1 / T2 / T3b / T3c / T4 / T5 都是「边界清晰、接口给定、测试可机械判定对错」的小切片，适合本地 Qwen；T3a 涉及包管理器与 tsconfig（已用 Bun 1.4 + Ink 8 + React 19 实测验证），用固定脚本最稳；T6 涉及异步订阅、闭包新鲜度与 Ink 卸载生命周期，最适合交给我直接实现（或用本地模型打草稿再由我重写关键部分）。
+
+---
+
+### T0 · 建立干净开发分支与基线
+
+在 kern 根目录执行（先确保上一批文档与护栏改动已提交——执行时如果 `git status` 是干净的即可直接切分支）：
+
+```bash
+cd /Users/belos/code/personal/kern
+git status --short
+git checkout -b feat/tui-dogfood
+bun run check
+```
+
+**硬验收**：`bun run check` 全绿（当前 99 条测试通过）。
+**Review 点**：无需 review，确认分支名是 `feat/tui-dogfood` 即可。
+
+---
+
+### T1 · 统计纯函数 `stats-provider.ts`（Token / 缓存命中率 / 上下文占比）
+
+- **只准创建这 2 个文件**：
+  - `packages/cli/src/interactive/stats-provider.ts`
+  - `packages/cli/src/interactive/stats-provider.test.ts`
+- **硬验收**：`bun test packages/cli/src/interactive/stats-provider.test.ts && bun run typecheck`
+
+复制执行：
+
+```bash
+cd /Users/belos/code/personal/kern
+
+bun run cli \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key \
+  --thinking --show-tools \
+  --max-turns 15 \
+  --cwd /Users/belos/code/personal/kern \
+  -p '你是 TypeScript 工程师。任务：只准创建以下 2 个文件，禁止修改或删除任何其他文件，禁止引入任何第三方依赖：
+1. packages/cli/src/interactive/stats-provider.ts
+2. packages/cli/src/interactive/stats-provider.test.ts
+
+先用 read 工具读取 packages/ai/src/types.ts 确认 Message 与 Usage 类型定义（import type { Message, Usage } from "@kern/ai"），然后实现并导出以下精确契约：
+- export function formatTokens(count: number): string
+  规则：count < 1000 返回 String(Math.round(count))；1000 <= count < 10000 返回 (count/1000).toFixed(1)+"k"（如 2100 -> "2.1k"）；10000 <= count < 1000000 返回 Math.round(count/1000)+"k"（如 128000 -> "128k"）；count >= 1000000 返回 (count/1000000).toFixed(1)+"M"。
+- export function computeCacheHitRate(usage: Usage): number | null
+  规则：分母 d = usage.input + usage.cacheRead + usage.cacheWrite；若 d <= 0 或（usage.cacheRead === 0 且 usage.cacheWrite === 0）返回 null（表示上游未上报缓存统计，UI 显示 CH—）；否则返回 (usage.cacheRead / d) * 100。
+- export interface UsageTotals { input: number; output: number; cacheRead: number; cacheWrite: number }
+- export function computeUsageTotals(messages: Message[]): UsageTotals
+  规则：只累加 role === "assistant" 的消息的 usage 对应四个字段（忽略其他 role 和缺省 usage），初始全 0。
+- export interface ContextUsageStats { usedTokens: number; contextWindow: number; percent: number | null }
+- export function computeContextUsage(messages: Message[], contextWindow: number): ContextUsageStats
+  规则：找到最后一条 role === "assistant" 的消息，usedTokens = usage.input + usage.cacheRead + usage.cacheWrite（没有 assistant 消息则 usedTokens = 0）；contextWindow > 0 时 percent = usedTokens / contextWindow * 100，否则 percent = null。
+
+在 stats-provider.test.ts 中用 bun:test 的 describe/test/expect 编写完整测试，必须覆盖：formatTokens 的 999/1000/9999/10000/999999/1000000 边界值、cacheHitRate 正常百分比与无缓存返回 null、混合 user/assistant/toolResult 只统计 assistant、contextWindow 为 0 返回 percent null、没有 assistant 消息时 usedTokens 为 0。
+最后运行 bun test packages/cli/src/interactive/stats-provider.test.ts 确认全部通过。如果失败就修复这两个文件直到通过，完成后只回复测试结果和创建的文件名。'
+```
+
+**跑完自检（你自己先跑一遍硬裁判）**：
+
+```bash
+bun test packages/cli/src/interactive/stats-provider.test.ts && bun run typecheck
+git status --short
+```
+
+**Review 点（对我说「Review T1」）**：
+- 是否只新增了那 2 个文件（`?? packages/cli/src/interactive/`）；
+- `cacheHitRate` 在本地无缓存字段时是否返回 `null` 而不是 `0`；
+- `formatTokens` 边界与 `contextWindow` 除零保护是否正确。
+
+---
+
+### T2 · 事件流 → 对话块归约器 `adapter.ts`
+
+- **只准创建这 2 个文件**：
+  - `packages/cli/src/interactive/adapter.ts`
+  - `packages/cli/src/interactive/adapter.test.ts`
+- **硬验收**：`bun test packages/cli/src/interactive/adapter.test.ts && bun run typecheck`
+
+复制执行：
+
+```bash
+cd /Users/belos/code/personal/kern
+
+bun run cli \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key \
+  --thinking --show-tools \
+  --max-turns 20 \
+  --cwd /Users/belos/code/personal/kern \
+  -p '你是 TypeScript 工程师。任务：只准创建以下 2 个文件，禁止修改任何已有文件，禁止引入第三方依赖：
+1. packages/cli/src/interactive/adapter.ts
+2. packages/cli/src/interactive/adapter.test.ts
+
+先用 read 工具读 packages/agent/src/types.ts 看 AgentEvent 与 AssistantMessageEvent 定义（import type { AgentEvent } from "@kern/agent"）。然后严格实现以下导出类型与函数签名（不得改名或改字段）：
+export type ChatBlock =
+  | { kind: "thinking"; key: string; contentIndex: number; text: string; status: "streaming" | "done"; startedAt: number; durationMs?: number }
+  | { kind: "text"; key: string; contentIndex: number; text: string }
+  | { kind: "tool"; key: string; toolCallId: string; toolName: string; argsPreview: string; status: "running" | "done"; isError?: boolean; durationMs?: number }
+export interface ChatViewState { blocks: ChatBlock[]; assistantSeq: number; activeAssistant: boolean }
+export function createChatViewState(): ChatViewState
+export function applyAgentEvent(state: ChatViewState, event: AgentEvent): ChatViewState
+
+归约规则（返回新 state 对象，不原地修改传入参数；不需要变的引用可复用）：
+1. createChatViewState() 返回 { blocks: [], assistantSeq: -1, activeAssistant: false }。
+2. event.type === "message_start" 且 event.message.role === "assistant"：返回新 state，assistantSeq 加 1，activeAssistant 设为 true，blocks 不变。
+3. event.type === "message_end" 且 event.message.role === "assistant"：activeAssistant 设为 false，并把 blocks 里所有 status === "streaming" 的 thinking 块标为 status "done"。
+4. event.type === "message_update"（仅当 state.activeAssistant 为 true 时处理，否则原样返回 state），inner = event.assistantMessageEvent：
+   - inner.type === "thinking_start"：生成 key = "th-" + state.assistantSeq + "-" + inner.contentIndex；若 blocks 中已有同 key 项则不变，否则在末尾追加 { kind: "thinking", key, contentIndex: inner.contentIndex, text: "", status: "streaming", startedAt: Date.now() }。
+   - inner.type === "thinking_delta"：找到 key === "th-" + state.assistantSeq + "-" + inner.contentIndex 的 thinking 块，不可变地把它的 text 追加 inner.delta；找不到则不变。
+   - inner.type === "thinking_end"：把该 thinking 块 status 改为 "done"，durationMs 设为 Math.max(0, Date.now() - startedAt)；找不到则不变。
+   - inner.type === "text_delta"：先把 blocks 里仍为 "streaming" 的 thinking 块标为 "done"；再找 key === "tx-" + state.assistantSeq + "-" + inner.contentIndex 的 text 块，有则不可变追加 text = inner.delta，无则在末尾新建 { kind: "text", key: "tx-" + state.assistantSeq + "-" + inner.contentIndex, contentIndex: inner.contentIndex, text: inner.delta }。
+5. event.type === "tool_execution_start"：在末尾追加 { kind: "tool", key: "tool-" + event.toolCallId, toolCallId: event.toolCallId, toolName: event.toolName, argsPreview: JSON.stringify(event.args).slice(0, 80), status: "running" }。
+6. event.type === "tool_execution_end"：按 key === "tool-" + event.toolCallId 找到对应 tool 块，更新 status: "done"、isError: event.isError、durationMs: event.durationMs。禁止 push 到末尾或改变它在 blocks 中的原位置（并行工具乱序结束时块位置必须保持发起时的顺序）。
+7. 其他所有事件类型都返回不改变内容的 state。
+
+在 adapter.test.ts 用 bun:test 写测试覆盖：thinking 流式累积后在 text_delta 到来时自动变成 done；两次 thinking 同 turn 不同 contentIndex 不串台；不在 activeAssistant 时 message_update 被忽略；并行工具 call_A 先发 start、call_B 后发 start，call_B 先结束而 blocks 里 A 仍在 B 前面且顺序未变；applyAgentEvent 不修改传入的旧 state 引用。运行 bun test packages/cli/src/interactive/adapter.test.ts 直到全过。'
+```
+
+**跑完自检**：
+
+```bash
+bun test packages/cli/src/interactive/adapter.test.ts && bun run typecheck
+git status --short
+```
+
+**Review 点（对我说「Review T2」）**：
+- 纯函数不可变性是否真实（旧 `state.blocks` 数组和块对象没有被原地改）；
+- `contentIndex` 键是否区分了同一轮里不同块的 text 与 thinking；
+- 并行 `tool_execution_end` 乱序时是否原地更新而不改变数组顺序。
+
+---
+
+### T3a · 手动建 `@kern/tui` 脚手架并安装 Ink（不走本地模型）
+
+> 用固定脚手架装依赖最稳：版本组合（`ink@8.0.0` + `react@19.3.1` + `@types/react@19.3.4` + `ink-testing-library@4.0.0`）已在 Bun 1.4.2 下实测通过 `bun test` 和 `tsc --noEmit`。按规范依赖与代码分两个提交或单独依赖提交。
+
+1. 先打开根目录 `tsconfig.json`，在 `compilerOptions` 里加一行 `"jsx": "react-jsx",`，并在 `paths` 里加一行 `"@kern/tui": ["./packages/tui/src/index.ts"]`（位置参考 `"@kern/ai"` 那一行）。
+2. 执行下面这段固定脚本创建包文件并安装：
+
+```bash
+cd /Users/belos/code/personal/kern
+mkdir -p packages/tui/src
+
+cat > packages/tui/package.json <<'EOF'
+{
+  "name": "@kern/tui",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "ink": "8.0.0",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "ink-testing-library": "4.0.0"
+  }
+}
+EOF
+
+cat > packages/tui/src/index.ts <<'EOF'
+export {}
+EOF
+
+cat > packages/tui/src/smoke.test.tsx <<'EOF'
+import { expect, test } from 'bun:test'
+import { Text } from 'ink'
+import { render } from 'ink-testing-library'
+
+test('ink package renders under Bun', () => {
+  const app = render(<Text color="green">tui-ok</Text>)
+  expect(app.lastFrame()).toContain('tui-ok')
+  app.unmount()
+})
+EOF
+
+bun install
+bun test packages/tui/src/smoke.test.tsx
+bun run typecheck
+```
+
+**硬验收**：`bun test packages/tui` 冒烟测试通过，`bun run typecheck` 通过。验收通过后单独提交依赖（告诉我「T3a 好了，帮我单独提交依赖」我来提交最稳）。删除 `smoke.test.tsx` 可留到 T7 清理（避免无关文件让模型误改）。
+
+---
+
+### T3b · `<ThinkingBlock>` 思考块组件（本地 Qwen 写）
+
+- **白名单**：只准新建 `packages/tui/src/ThinkingBlock.tsx` 与 `packages/tui/src/ThinkingBlock.test.tsx`；只准在 `packages/tui/src/index.ts` **末尾追加一行**导出，不得改动该文件其他内容。
+- **硬验收**：`bun test packages/tui/src/ThinkingBlock.test.tsx && bun run typecheck`
+
+复制执行：
+
+```bash
+cd /Users/belos/code/personal/kern
+
+bun run cli \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key \
+  --thinking --show-tools \
+  --max-turns 15 \
+  --cwd /Users/belos/code/personal/kern \
+  -p '你是 React Ink 工程师。任务：为 @kern/tui 包实现思考块组件，严格限制文件改动范围：
+1. 新建 packages/tui/src/ThinkingBlock.tsx
+2. 新建 packages/tui/src/ThinkingBlock.test.tsx
+3. 只允许在 packages/tui/src/index.ts 文件末尾追加一行 export { ThinkingBlock } from "./ThinkingBlock.tsx"，禁止改动 index.ts 的其他行，禁止改任何其他文件。
+
+技术要求：
+- 从 react 导入需要的 React 语法（项目 tsconfig 已配 jsx react-jsx），从 ink 导入 Box 和 Text；不要用任何 emoji。
+- 导出接口和组件：export interface ThinkingBlockProps { text: string; status: "streaming" | "done"; durationMs?: number; expanded: boolean }；export function ThinkingBlock(props: ThinkingBlockProps)。
+- expanded 为 true 时：返回 <Box flexDirection="column" borderStyle="single" borderColor="gray" paddingX={1}><Text dimColor italic>{props.text === "" ? "…" : props.text}</Text></Box>。
+- expanded 为 false 时（折叠态）：只渲染一行 <Text dimColor>…</Text>：
+  · 若 props.durationMs 是有限数字（typeof props.durationMs === "number" 且不为 NaN），先算 seconds = (props.durationMs / 1000).toFixed(1)，行内容为 `▸ 已思考 ${seconds}s · ${props.text.length} 字（Tab 展开）`；
+  · 否则行内容为 `▸ 已思考 · ${props.text.length} 字（Tab 展开）`。
+- 禁止 import @kern/cli 或 @kern/agent。
+
+测试文件用 bun:test 与 ink-testing-library 的 render（import { render } from "ink-testing-library"），每次 render 后记得 app.unmount()，断言 app.lastFrame()：1) expanded=true 时输出包含完整思考文本；2) expanded=false 且 durationMs=3200 时包含 3.2s 与字数；3) expanded=false 无 durationMs 时不包含 s 秒数而是字数；4) text 为空且 expanded=true 不抛错。运行 bun test packages/tui/src/ThinkingBlock.test.tsx 确保全部通过。'
+```
+
+**跑完自检**：
+
+```bash
+bun test packages/tui/src/ThinkingBlock.test.tsx && bun run typecheck
+git diff packages/tui/src/index.ts
+git status --short
+```
+
+**Review 点（对我说「Review T3b」）**：
+- `index.ts` diff 是否只有一行新增；
+- 折叠与展开两态输出是否严格符合格式、无 emoji 混入。
+
+---
+
+### T3c · `<StatusFooter>` 状态栏组件（本地 Qwen 写）
+
+- **白名单**：新建 `packages/tui/src/StatusFooter.tsx` 与 `packages/tui/src/StatusFooter.test.tsx`；只在 `packages/tui/src/index.ts` 末尾追加一行导出。
+- **硬验收**：`bun test packages/tui/src/StatusFooter.test.tsx && bun run typecheck`
+
+复制执行：
+
+```bash
+cd /Users/belos/code/personal/kern
+
+bun run cli \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key \
+  --thinking --show-tools \
+  --max-turns 15 \
+  --cwd /Users/belos/code/personal/kern \
+  -p '你是 React Ink 工程师。任务：为 @kern/tui 实现两行状态栏组件，严格限制文件范围：
+1. 新建 packages/tui/src/StatusFooter.tsx
+2. 新建 packages/tui/src/StatusFooter.test.tsx
+3. 只允许在 packages/tui/src/index.ts 末尾追加一行 export { StatusFooter } from "./StatusFooter.tsx"，不改 index.ts 其他行，不改其他文件。不要 import @kern/cli。
+
+组件契约（精确导出）：
+export interface StatusFooterProps {
+  modelId: string
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheHitRate: number | null
+  contextPercent: number | null
+  contextWindow: number
+  cwdLabel: string
+  gitBranch?: string
+  extensionStatuses: Array<{ key: string; text: string }>
+  extensionCount: number
+}
+export function StatusFooter(props: StatusFooterProps)
+
+渲染要求：
+- 最外层 <Box flexDirection="column">，里面两行。
+- 第 1 行：<Box justifyContent="space-between" width="100%">，左侧一个 <Text> 拼接统计文本（段之间用单个空格分隔）：先写 `↑${props.inputTokens} ↓${props.outputTokens}`；若 props.cacheReadTokens > 0 或 props.cacheHitRate !== null 则追加 ` R${props.cacheReadTokens}`；接着追加 ` ${props.cacheHitRate === null ? "CH—" : "CH" + props.cacheHitRate.toFixed(1) + "%"}`；最后追加一段上下文文本（单独一个 <Text> 包起来方便变色）：`ctx ${props.contextPercent === null ? "?" : props.contextPercent.toFixed(1) + "%"}/${props.contextWindow}k`，该 Text 的 color 属性：contextPercent > 90 时 color="red"，> 70 时 color="yellow"，其他情况不设 color。右侧 <Text color="cyan">{props.modelId}</Text>。
+- 第 2 行：<Text dimColor>…</Text>，内容为：props.cwdLabel +（props.gitBranch 存在时拼 ` (${props.gitBranch})`）+ ` · 扩展 ${props.extensionCount} 个`，再取 props.extensionStatuses.map(s => s.text).join("  ") 得到 statusText，若 statusText 非空则末尾追加 ` · ${statusText}`。
+- 不用 emoji（箭头 ↑ ↓ 属于普通符号可以用）。
+
+测试用 ink-testing-library 的 render 并 unmount，断言：cacheHitRate 为 null 时 frame 含 CH— 且不含 CH0；cacheHitRate=65 时含 CH65.0%；extensionCount=2 且 extensionStatuses=[{key:"mcp", text:"mcp: 3 servers"}] 时第二行含 `扩展 2 个` 和 `mcp: 3 servers`；modelId 显示在输出里。运行 bun test packages/tui/src/StatusFooter.test.tsx 直到通过。'
+```
+
+**跑完自检**：
+
+```bash
+bun test packages/tui/src/StatusFooter.test.tsx && bun run typecheck
+git status --short
+```
+
+**Review 点（对我说「Review T3c」）**：
+- 是否误把 null 缓存命中率渲染成 `0%`；
+- 阈值变色与 `extensionStatuses` 拼接是否与原需求一致。
+
+---
+
+### T4 · 最小扩展运行时 `ExtensionRunner` 核心（纯内存注册与聚合）
+
+> 先做纯内存核心（不含文件动态 import 加载器），正好给 TUI 的「插件状态 / `/plugins` 面板 / `pi.setStatus`」提供真实数据源。文件加载器后续单独加一个小任务即可。
+
+- **白名单**：只准新建 `packages/cli/src/extensions/runner.ts` 与 `packages/cli/src/extensions/runner.test.ts`，禁止改任何已有文件，禁止引入第三方依赖。
+- **硬验收**：`bun test packages/cli/src/extensions/runner.test.ts && bun run typecheck`
+
+复制执行：
+
+```bash
+cd /Users/belos/code/personal/kern
+
+bun run cli \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key \
+  --thinking --show-tools \
+  --max-turns 20 \
+  --cwd /Users/belos/code/personal/kern \
+  -p '你是 TypeScript 工程师。任务：实现最小内存版 ExtensionRunner（只做扩展注册、工具聚合、before_tool_call 拦截聚合和状态栏 setStatus，不做文件加载），只允许创建以下 2 个文件，禁止修改其他文件、禁止改 packages/agent 或 packages/ai、禁止引第三方依赖：
+1. packages/cli/src/extensions/runner.ts
+2. packages/cli/src/extensions/runner.test.ts
+
+先用 read 工具读 packages/agent/src/types.ts 了解 AgentTool 类型（import type { AgentTool } from "@kern/agent"）。严格按以下契约实现并导出（字段名和签名保持一致）：
+export type BeforeToolHandlerResult = { block?: boolean; reason?: string; terminate?: boolean } | undefined
+export type BeforeToolHandler = (input: { toolCallId: string; toolName: string; args: unknown }) => Promise<BeforeToolHandlerResult> | BeforeToolHandlerResult
+export interface ExtensionAPI {
+  registerTool(tool: AgentTool): void
+  onBeforeToolCall(handler: BeforeToolHandler): void
+  setStatus(key: string, text: string | undefined): void
+}
+export type ExtensionFactory = (api: ExtensionAPI) => void | Promise<void>
+export interface ExtensionInput { name: string; source?: string; factory: ExtensionFactory }
+export interface LoadedExtensionInfo { name: string; source: string; toolNames: string[] }
+
+export class ExtensionRunner {
+  constructor(options?: { onChange?: (runner: ExtensionRunner) => void })
+  async load(extensions: ExtensionInput[]): Promise<void>
+  getLoadedExtensions(): LoadedExtensionInfo[]
+  getStatuses(): Array<{ key: string; text: string }>
+  getTools(): AgentTool[]
+  async runBeforeToolCall(input: { toolCallId: string; toolName: string; args: unknown }): Promise<{ block: true; reason: string; terminate?: boolean } | undefined>
+}
+
+实现规则：
+- load 按数组顺序逐个 await item.factory(apiForThisExtension)：给每个扩展的 api.registerTool 把工具 push 进该扩展的私有工具数组；onBeforeToolCall 把 handler push 进该扩展的 handler 数组；setStatus(key, text) 更新全局 statuses Map（text === undefined 时删除该 key，否则设置字符串），然后调用 options.onChange?.(this)。
+- load 完成后记录元数据，getLoadedExtensions() 按 load 顺序返回 { name, source: item.source ?? "inline", toolNames: 该扩展注册的所有工具 name 数组 }（返回新数组避免外部改内部状态）。
+- getTools() 返回所有扩展注册工具的拼接数组（按注册顺序）。
+- getStatuses() 返回 statuses Map 按 key 字典序排序后的 { key, text } 数组。
+- runBeforeToolCall 按扩展 load 顺序、扩展内 handler 注册顺序逐个 await 执行；若某个 handler 返回非空对象且 .block === true，立即短路返回 { block: true, reason: r.reason ?? "被扩展拦截", ...(r.terminate !== undefined ? { terminate: r.terminate } : {}) }，后面的 handler 不再执行；全部执行完没有 block 则返回 undefined。
+- 测试覆盖：多个扩展工具按顺序聚合；第一个 block 短路且后一个 handler 计数为 0（不被调用）；没有拦截时返回 undefined；setStatus 设置与传 undefined 删除，且 getStatuses 按键排序；每次 setStatus 触发 onChange；getLoadedExtensions 返回正确的 name/source/toolNames。运行 bun test packages/cli/src/extensions/runner.test.ts 确认全部通过。'
+```
+
+**跑完自检**：
+
+```bash
+bun test packages/cli/src/extensions/runner.test.ts && bun run typecheck
+git status --short
+```
+
+**Review 点（对我说「Review T4」）**：
+- `setStatus` 删除语义与 `onChange` 通知时机是否正确（无关 set 不触发多余重绘？以后 TUI 看频率）；
+- `runBeforeToolCall` 短路顺序是否严格按注册顺序、`terminate` 字段是否按需透传。
+
+---
+
+### T5 · `<EditorInput>` 输入框组件（本地 Qwen 写）
+
+- **白名单**：新建 `packages/tui/src/EditorInput.tsx` 与 `packages/tui/src/EditorInput.test.tsx`；只在 `packages/tui/src/index.ts` 末尾追加一行导出。
+- **硬验收**：`bun test packages/tui/src/EditorInput.test.tsx && bun run typecheck`
+
+复制执行：
+
+```bash
+cd /Users/belos/code/personal/kern
+
+bun run cli \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key \
+  --thinking --show-tools \
+  --max-turns 18 \
+  --cwd /Users/belos/code/personal/kern \
+  -p '你是 React Ink 工程师。任务：实现底部单行输入框组件，严格限制文件范围：
+1. 新建 packages/tui/src/EditorInput.tsx
+2. 新建 packages/tui/src/EditorInput.test.tsx
+3. 只允许在 packages/tui/src/index.ts 末尾追加一行 export { EditorInput } from "./EditorInput.tsx"，不改 index.ts 其他行，不改其他文件，不引新依赖（只能用已安装的 react 和 ink）。
+
+精确契约：
+export interface EditorInputProps {
+  disabled?: boolean // 为 true 时不响应按键输入（模型运行中需要拦截由上层处理或忽略）
+  history?: string[] // 按时间顺序的历史输入
+  placeholder?: string // 默认为 输入消息，回车发送（运行中回车插话，Esc 中断）
+  onSubmit: (text: string) => void
+}
+export function EditorInput(props: EditorInputProps)
+
+行为规则（使用 ink 的 useInput 与 useState）：
+- 维护内部输入字符串 value（初始 ""）与历史游标 historyIndex（初始 -1 表示当前未翻历史）。
+- 使用 useInput((input, key) => { ... }, { isActive: props.disabled !== true })：
+  · 若 key.return 为 true：trim 后的 value 非空时调用 props.onSubmit(trim 后的 value)，然后清空 value 并把 historyIndex 重置为 -1；value trim 后为空时不调用 onSubmit。
+  · 若 key.backspace 或 key.delete 为 true：去掉 value 最后一个字符。
+  · 若 key.upArrow 为 true 且 props.history 非空：在 history 里往上翻（historyIndex 为 -1 时跳到 history.length - 1，否则 Math.max(0, historyIndex - 1)），把 value 设为该历史项。
+  · 若 key.downArrow 为 true：若 historyIndex >= 0，historyIndex + 1 >= history.length 时重置 historyIndex 为 -1 并清空 value，否则 historyIndex 加 1 并取对应 history 值。
+  · 其余普通可打印输入（input 非空且不以控制字符开头）直接拼到 value 末尾。
+- 渲染：<Box borderStyle="round" borderColor={props.disabled ? "gray" : "cyan"} paddingX={1}><Text color={props.disabled ? "gray" : "green"}>❯ </Text><Text>{props.valueDisplay ?? ...}</Text></Box> 不需要 valueDisplay 字段——直接渲染 value，当 value 为空且 props.placeholder 存在时显示 <Text dimColor>{props.placeholder}</Text>，否则显示 <Text>{value}</Text>。
+- 测试用 bun:test 与 ink-testing-library 的 render，注意 ink 的 useInput 在非 TTY 模拟时依赖传入 props 或 ink-testing-library 自带 stdin（ink-testing-library 的 render 默认提供模拟 stdin，调用 app.stdin.write("abc") 发送字符、app.stdin.write("\r") 模拟回车、app.stdin.write("\u007F") 模拟删除键；注意每次 write 后等微任务 await new Promise(r => setTimeout(r, 10)) 再读状态或断言 onSubmit 调用记录）。用测试断言：输入 abc 后回车触发 onSubmit("abc") 一次；纯空格回车不触发 onSubmit；空输入不触发。运行 bun test packages/tui/src/EditorInput.test.tsx 直到通过。'
+```
+
+**跑完自检**：
+
+```bash
+bun test packages/tui/src/EditorInput.test.tsx && bun run typecheck
+git status --short
+```
+
+**Review 点（对我说「Review T5」）**：
+- 输入法 / 控制键处理是否有误把方向键编码字符串拼进输入框的问题（这是我 review 时会重点测的点，`useInput` 的 `input` 参数在方向键时可能是 escape 序列残片，我会帮你看 `key.upArrow` 分支要 `return` 不要 fallthrough）；
+- `history` 为空时的上下键防越界。
+
+> 小提示：如果你按上面命令跑出来 T5 测试没通过或卡在 escape 序列处理上，**不用硬磨本地模型**，直接把当前半成品交给我说「Review T5，卡住了」，我来把它改对——这也是 dogfooding 流程的正常一环。
+
+---
+
+### T6 · `<App>` 外壳与 `interactive` 模式接线（建议交给我写，或本地模型草稿 + 强 review）
+
+这一步把 `AgentSession.subscribe` → `applyAgentEvent` → `<App>` → `session.prompt / agent.steer / agent.abort` 串起来，还要处理 Ink 挂载/卸载、`streamFn` 非 TTY 回落、队列消息显示、`ExtensionRunner` 接入和 `/plugins` 弹窗，跨层耦合最多、异步闭包最容易出隐蔽 bug。**推荐你直接对我说「开工 T6，你来写」，由我按 spec-first 出方案后实现**。
+
+如果你仍想让本地 Qwen 先出草稿（我随后重点 review），命令如下（白名单较宽，务必先 commit T0~T5 成果）：
+
+```bash
+cd /Users/belos/code/personal/kern
+
+bun run cli \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key \
+  --thinking --show-tools \
+  --max-turns 25 \
+  --cwd /Users/belos/code/personal/kern \
+  -p '你是 TypeScript + Ink 工程师。任务：实现交互模式外壳，先读 packages/cli/src/agent-session.ts、packages/cli/src/interactive/adapter.ts、packages/tui/src/ChatView 不存在则自己建、packages/tui/src/index.ts 看已有组件导出，以及 docs/upgrade/tui.md 第三、四节。
+只准创建/修改以下文件：
+- 新建 packages/tui/src/App.tsx 与 packages/tui/src/App.test.tsx（并在 packages/tui/src/index.ts 末尾导出 App 及 ChatView 相关组件，允许新建 packages/tui/src/ChatView.tsx）
+- 新建 packages/cli/src/modes/interactive-mode.ts
+- 修改 packages/cli/src/cli.ts（只准新增 --interactive / 默认 TTY 进入 interactive 的参数接线与 Help 文本，不改动 print/json 现有逻辑）与 packages/cli/src/index.ts（导出新函数）
+禁止改 packages/agent 和 packages/ai，禁止把 @kern/cli 引入 @kern/tui（App.tsx 只能收 props 和回调，通过回调接收 AgentEvent 数据转换后的 props）。
+
+功能要求：
+1. App.tsx props 包含 blocks（用结构类型或本地定义与 cli adapter 兼容的 Block 类型）、thinkingMode（"auto" | "expand" | "hide"）、isStreaming、statusFooterProps、onSubmit(text, isSteer)、onAbort()、onExit()。渲染 ChatView 列表（thinking 块按 thinkingMode 决定 expanded：auto 时 status === "streaming" 才展开；expand 全展开；hide 时若有 thinking 块只渲染折叠行）与底部 EditorInput（disabled 由 isStreaming 决定但运行中允许输入提交 steer：onSubmit(text, isStreaming)）。使用 useInput 监听 Esc（key.escape）触发 onAbort()。使用测试覆盖 auto 模式下 streaming 展开、done 折叠，以及按 escape 调用 onAbort。
+2. interactive-mode.ts 导出 runInteractiveMode(session, options)：若 !process.stdin.isTTY 直接调用 runPrintMode 回落；否则订阅 session.subscribe 事件，用 adapter 的 applyAgentEvent 维护状态并用 30ms 定时缓冲批量触发更新，使用 ink 的 render 挂载 App；监听输入回车：若 session.agent.state.isStreaming 则 session.agent.steer(userMsg) 否则 void session.prompt(text)；/thinking 切换 thinkingMode，/plugins 显示当前已加载扩展文本列表，/exit 退出；组件卸载时 unmount 并 unsubscribe。交互控制器逻辑尽量抽纯函数或用 faux AgentSession 写基础测试验证非 TTY 回落路径不挂载 Ink。
+运行 bun test packages/tui/src/App.test.tsx 和 bun run typecheck 确保通过。'
+```
+
+**Review 点（对我说「Review T6」）**：
+- `session.prompt` 返回 Promise 是否有未捕获 rejection；连续回车是否重复触发并发 prompt；
+- `useEffect` 清理函数是否注销了所有订阅与定时器（内存泄漏高发区）；
+- Ink `<App>` 退出时是否调用了 `useApp().exit()` / `app.unmount()` 恢复终端模式；
+- `@kern/tui` 里有没有违规 `import '@kern/cli'`。
+
+---
+
+### T7 · 总验收与真正的「Kern 写 Kern」体验
+
+1. 清理 T3a 的临时冒烟文件 `packages/tui/src/smoke.test.tsx`（确认其它测试已覆盖）。
+2. 跑全量检查：
+
+```bash
+bun run check
+```
+
+3. 在**真实交互终端**里打开 Kern 的 TUI，用本地 Qwen 驱动，让它给 Kern 做一个小修改（例如给它自己加一个 `/stats` 斜杠命令或补一个测试）：
+
+```bash
+cd /Users/belos/code/personal/kern
+bun run packages/cli/src/cli.ts --interactive \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key
+```
+
+进入 TUI 后依次观察：
+- 状态栏第 1 行的 `↑ ↓` token 是否随回合增长；本地模型 `CH` 是否显示 `CH—`（无缓存上报）；
+- 状态栏第 2 行的 `扩展 N 个` 与实际加载扩展是否一致，`/plugins` 能否弹出列表；
+- 思考块生成时是否流式展开、结束后是否按 `/thinking` 模式折叠；运行中再输入一句话是否作为 `steer` 插进下一轮。
+
+4. 到这里可以叫我做一轮**整分支 Review + 复盘**（对我说「Dogfooding 总验收与复盘」）：我会看完整 `git diff main...HEAD`，评估本地 Qwen 在哪些切片上独立做对了、哪些切片需要强模型接管，把踩坑点写进 `docs/architecture.md` 与 `decisions.md`，并把 Review 后的修复总结成下一轮经验（比如给 T1/T2 的 prompt 模板改进）。
+
+---
+
+### 附：Review 与修改闭环怎么用
+
+每次把单个任务交给我时，只需要发一句话，例如：
+
+- `Review T1` —— 我会读取该切片改动、跑测试、指出问题并直接在分支上修（或给你修改清单）；
+- `T1 review 过了，帮我提交并更新 tui.md 的 TODO 勾选` —— 我会按提交规范原子提交（带上对应 scope），并把 `tui.md` 总表里的 `[ ]` 改为 `[x]`；
+- 依次重复 T1 → T2 → T3a → T3b → T3c → T4 → T5 → T6 → T7，就像走一条流水线。

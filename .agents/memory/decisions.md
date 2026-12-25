@@ -64,3 +64,9 @@
 - **结论**：放弃原先「自研 ANSI 行重绘」作为首选方案，改为使用 `ink` + `react`（依赖只放在新 workspace 包 `packages/tui` `@kern/tui` 中，`ai` / `agent` 继续保持 0 运行时依赖）；界面布局借鉴 PI 的 `Editor` / `Loader` / `Footer` 分工（含双行状态栏、`setStatus` 扩展状态文本机制、`/plugins` 面板、思考块生成时展开与完成后折叠），不照搬 `pi-tui` 差分渲染层。动工顺序建议：先做 Bun + Ink 兼容性 spike，并先搭最小 `ExtensionRunner` 数据源骨架，再上 Ink TUI 骨架。
 - **理由**：项目核心学习目标是 Agent 架构而非终端渲染算法，Ink 有生产级成熟生态（Claude Code、Gemini CLI 均使用）；依赖隔离避免把 React 带进内核；把最小扩展运行时排在 TUI 同批或紧前，可保证「已加载插件」状态栏有真实数据源。
 - **日期**：2026-12-25
+
+## D11 · 确立 Dogfooding 自举开发模式与安全护栏（--max-turns / SIGINT）
+
+- **结论**：核心层由人工 + 强模型打底后，后续外围功能（TUI 组件、统计器、事件归约器、扩展 Runner 等）采用 dogfooding 自举开发：由 Kern + 本地模型编写小切片，本地测试作硬裁判，强模型 review diff 修改后合入。为支撑该模式，CLI 层新增 `--max-turns <n>`（用 `beforeToolCall` 返回 `terminate: true` 刹车，退出码 2，不改 `agent`）与 `SIGINT` 优雅中断（`session.abort()`，退出码 130，第二次 Ctrl+C 强制退出）。
+- **理由**：既减少云端 token 消耗，又能用真实开发任务检验 Kern 自身的 harness 缺陷；安全护栏防止本地模型陷入无上限工具调用死循环及硬杀残留子进程。
+- **日期**：2026-12-25

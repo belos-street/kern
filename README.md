@@ -2,7 +2,10 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：v0.2 最小闭环已实现（95 条测试，支持 `.env`、本地模型与思考流输出）。旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
+> 状态：v0.2 核心闭环已实现（99 条测试，支持 `.env`、本地模型、思考流输出与 dogfooding 安全护栏）。
+> 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
+>
+> 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
 >
 > 📖 新手入门教程：[docs/teaching/index.html](docs/teaching/index.html)（浏览器直接打开的离线 HTML） · 🚀 升级路线：[docs/upgrade/README.md](docs/upgrade/README.md) · 🤖 AI 协作入口：[AGENTS.md](AGENTS.md)
 
@@ -92,6 +95,7 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 | `--json` / `--mode <text\|json>` | 输出模式（显式 `--json` / `--mode` 优先于 `-p`，不会互相覆盖回 text） |
 | `--thinking` | text 模式下流式打印思考过程（TTY 灰色显示，非 TTY 用 `▸ 思考过程` 前缀） |
 | `--show-tools` | text 模式下把工具调用与耗时摘要写到 stderr（stdout 保持纯回答文本） |
+| `--max-turns <n>` | 最大自动回合数护栏：超限后拦截后续工具调用并安全结束（退出码 `2`），防死循环（默认不限） |
 | `--model <id>` | 模型 id，默认 `$KERN_MODEL` → `$DEFAULT_MODEL` → `gpt-4o-mini` |
 | `--base-url <url>` | OpenAI-compatible 端点，默认 `$KERN_BASE_URL` / `$OPENAI_BASE_URL` |
 | `--api-key <key>` | API Key，默认 `$KERN_API_KEY` / `$OPENAI_API_KEY` |
@@ -110,6 +114,26 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 ```
 
 字段按 PI 的树形协议（`id` / `parentId`）设计，v0.1 只实现单分支追加与恢复；分支 / fork / compaction 见路线图。
+
+**退出码约定**：`0` 正常完成；`1` 模型 / 请求错误；`2` 达到 `--max-turns` 上限安全停止（非报错）；`130` 用户按 `Ctrl+C` 优雅中断（第一次 Ctrl+C 触发 `abort()` 停掉模型流与 bash 子进程并保留已生成会话，再按一次强制退出）。
+
+## 🐶 项目特色：核心层打底，后续 Dogfooding 自举进化
+
+Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
+
+1. **核心层人工 + 强模型打底**：`@kern/ai`（流式协议、Provider、校验）、`@kern/agent`（循环、队列、工具调度）与 `@kern/cli` 基础骨架先由人和强模型做扎实，并配好回归测试。地基不交给随机性较大的试错流程。
+2. **后续添砖加瓦交给 Kern 自己来写**：TUI、统计模块、事件归约器、扩展插件等外围功能，**直接用 `bun run cli` 驱动本地模型（如 LM Studio 上的 Qwen）在仓库分支上编写实现与测试**——也就是“用 Kern 写 Kern”。
+3. **强模型负责 review 与修改**：每个小切片跑通本地测试后，交给强模型（如 Claude / GPT / Kimi 等）审查 `git diff`：检查架构分层是否越界、边界条件与资源清理是否有 bug，提出修改意见或直接修订，直到通过硬验收再合入。
+
+为什么这样设计（一箭双雕）：
+- **逼出真实的内核改进信号**：本地模型在外围功能上卡壳，往往暴露了 Kern 自身 harness 的问题（比如工具报错文本是否清晰、上下文是否膨胀、中断是否干净），用自家工具吃自己的狗粮最容易发现这些真实缺陷。
+- **成本与学习兼得**：多轮试错和重复实现交给免费的本地模型，昂贵的强模型只花在关键的契约设计与 review 环节；人在这个过程中专注架构取舍与把关。
+
+**自举开发的 4 条纪律**（执行清单见 [docs/upgrade/tui.md](docs/upgrade/tui.md)）：
+- **契约先行**：每次只给一个切片，先把接口签名、文件白名单和测试要求写进 prompt。
+- **分支隔离**：在独立 `feat/*` 分支跑，跑完看 `git diff` 和 `git status`，不在 `main` 上直接让模型试错。
+- **硬裁判 + 安全护栏**：必须本地跑过 `bun run typecheck` / `bun run lint` / `bun test` 才算完成；CLI 提供 `--max-turns` 和 `Ctrl+C` 优雅中断防跑飞。
+- **Review 不可省**：执行模型自报“测试通过”不算数，必须由强模型 review diff 后才能合并。
 
 ## 与 PI 的对照
 
@@ -150,7 +174,7 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 
 ```bash
 bun run check        # typecheck + lint + test
-bun test packages    # 95 条测试
+bun test packages    # 99 条测试
 bun run typecheck
 bun run lint
 bun run format
