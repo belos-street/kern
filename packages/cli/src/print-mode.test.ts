@@ -253,6 +253,23 @@ describe('runPrintMode', () => {
     session.dispose()
   })
 
+  test('aborted runs exit with code 130 without printing a scary error line', async () => {
+    const session = createSession([{ stopReason: 'aborted', errorMessage: 'Request was aborted' }])
+    const stdout: string[] = []
+    const stderr: string[] = []
+
+    const result = await runPrintMode(session, {
+      mode: 'text',
+      prompt: 'hi',
+      stdout: (chunk) => stdout.push(chunk),
+      stderr: (chunk) => stderr.push(chunk)
+    })
+
+    expect(result.exitCode).toBe(130)
+    expect(stderr.join('')).not.toContain('Error: Request was aborted')
+    session.dispose()
+  })
+
   test('toJsonEvent strips cumulative partial snapshots only from message updates', () => {
     const start = {
       type: 'agent_start' as const

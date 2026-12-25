@@ -70,6 +70,7 @@ export async function runPrintMode(
   let wroteThinking = false
   let inThinking = false
   let errorMessage: string | undefined
+  let aborted = false
 
   const closeThinking = (): void => {
     if (!inThinking) return
@@ -113,12 +114,12 @@ export async function runPrintMode(
       return
     }
 
-    if (
-      event.type === 'message_end' &&
-      event.message.role === 'assistant' &&
-      event.message.errorMessage
-    ) {
-      errorMessage = event.message.errorMessage
+    if (event.type === 'message_end' && event.message.role === 'assistant') {
+      if (event.message.stopReason === 'aborted') {
+        aborted = true
+      } else if (event.message.errorMessage) {
+        errorMessage = event.message.errorMessage
+      }
     }
   })
 
@@ -132,6 +133,10 @@ export async function runPrintMode(
 
   closeThinking()
   if (options.mode === 'text' && wroteText) writeOut('\n')
-  if (errorMessage) writeErr(`Error: ${errorMessage}\n`)
-  return { exitCode: errorMessage ? 1 : 0 }
+  if (errorMessage) {
+    writeErr(`Error: ${errorMessage}\n`)
+    return { exitCode: 1 }
+  }
+  if (aborted) return { exitCode: 130 }
+  return { exitCode: 0 }
 }

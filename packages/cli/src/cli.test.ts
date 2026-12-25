@@ -93,6 +93,13 @@ describe('parseArgs precedence', () => {
     expect(parseArgs(['--json', '--mode', 'text', 'hi']).mode).toBe('text')
     expect(parseArgs(['-p', 'hi']).mode).toBe('text')
   })
+
+  test('parses --max-turns and rejects non-positive values', () => {
+    expect(parseArgs(['--max-turns', '20', 'hi']).maxTurns).toBe(20)
+    expect(parseArgs(['hi']).maxTurns).toBeUndefined()
+    expect(() => parseArgs(['--max-turns', '0', 'hi'])).toThrow('Invalid --max-turns')
+    expect(() => parseArgs(['--max-turns', 'abc', 'hi'])).toThrow('Invalid --max-turns')
+  })
 })
 
 describe('CLI', () => {
@@ -442,6 +449,140 @@ describe('CLI', () => {
     expect(result.stdout).toContain('▸ 思考过程')
     expect(result.stderr).toContain('▸ bash')
     expect(result.stderr).toContain('✓ bash')
+  })
+
+  test('--max-turns brakes an infinite tool-call loop without another LLM request', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    let llmCalls = 0
+    const baseUrl = startMockServer(() => {
+      llmCalls += 1
+      return sseResponse([
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: `call_loop_${llmCalls}`,
+                    type: 'function',
+                    function: { name: 'bash', arguments: '{"command":"echo again"}' }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }
+      ])
+    })
+
+    const result = await runCli(
+      [
+        '--max-turns',
+        '3',
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '--cwd',
+        projectDir,
+        'loop forever'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+
+    expect(llmCalls).toBe(3)
+    expect(result.exitCode).toBe(2)
+    expect(result.stderr).toContain('--max-turns')
+  })
+
+  test('SIGINT gracefully aborts an in-flight model stream and exits with 130', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    const encoder = new TextEncoder()
+    const server = Bun.serve({
+      port: 0,
+      fetch() {
+        // 发一个增量后故意挂住不结束，模拟长生成中的请求
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ choices: [{ delta: { content: '正在写……' } }] })}\n\n`
+              )
+            )
+          }
+        })
+        return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+      }
+    })
+    activeServer = server
+    const baseUrl = `http://127.0.0.1:${server.port}/v1`
+
+    const proc = Bun.spawn(
+      [
+        'bun',
+        cliPath,
+        '--json',
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '--cwd',
+        projectDir,
+        'hi'
+      ],
+      {
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: { ...process.env, KERN_SESSION_DIR: sessionDir }
+      }
+    )
+
+    try {
+      // 事件驱动同步：等子进程 stdout 真正输出第一个流式文本增量后再发 SIGINT，不靠 sleep 猜时序
+      const reader = proc.stdout.getReader()
+      const decoder = new TextDecoder()
+      let received = ''
+      const firstDelta = (async () => {
+        while (!received.includes('正在写……')) {
+          const { value, done } = await reader.read()
+          if (done) break
+          received += decoder.decode(value, { stream: true })
+        }
+      })()
+      const ready = await Promise.race([
+        firstDelta.then(() => true),
+        Bun.sleep(8000).then(() => false)
+      ])
+      reader.releaseLock()
+      expect(ready).toBe(true)
+
+      proc.kill('SIGINT')
+      const exited = await Promise.race([
+        proc.exited,
+        Bun.sleep(8000).then(() => 'timeout' as const)
+      ])
+      expect(exited).toBe(130)
+
+      const stderr = await new Response(proc.stderr).text()
+      expect(stderr).toContain('收到 Ctrl+C')
+      expect(stderr).not.toContain('posix_spawn')
+    } finally {
+      proc.kill('SIGKILL')
+    }
   })
 
   test('shows help and rejects invalid invocations', async () => {

@@ -25,6 +25,7 @@ interface CliArgs {
   listModels: boolean
   thinking: boolean
   showTools: boolean
+  maxTurns?: number
   help: boolean
   /** 用户显式传了 --json 或 --mode 时置 true，避免后面的 -p 把输出模式覆盖回 text */
   modeExplicit?: boolean
@@ -43,6 +44,8 @@ Options:
   --mode <text|json>        Select output mode
   --thinking                Stream thinking content in dim gray (text mode only)
   --show-tools              Print tool call summaries to stderr (text mode only)
+  --max-turns <n>           Max agent turns before stopping cleanly (exit code 2; default: unlimited)
+                            Use for dogfooding runs to prevent runaway loops.
   --model <id>              Model id (default: $KERN_MODEL -> $DEFAULT_MODEL -> gpt-4o-mini)
   --base-url <url>          OpenAI-compatible base URL, include /v1 for local servers
                             (default: $KERN_BASE_URL -> $OPENAI_BASE_URL)
@@ -118,6 +121,15 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--show-tools':
         args.showTools = true
         break
+      case '--max-turns': {
+        const raw = takeValue(token)
+        const n = Number(raw)
+        if (!Number.isInteger(n) || n < 1) {
+          throw new Error(`Invalid --max-turns "${raw}"; expected a positive integer`)
+        }
+        args.maxTurns = n
+        break
+      }
       case '--no-api-key':
         args.noApiKey = true
         break
@@ -251,12 +263,51 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   const provider = openaiCompatibleProvider(providerConfig)
   const models = createModels([provider])
   const model: Model = openaiCompatibleModel(modelId, providerConfig)
+  const maxTurns = args.maxTurns
+  let turnCount = 0
+  let maxTurnsStopped = false
+
   const session = new AgentSession({
     cwd,
     model,
     streamFn: (streamModel, context, options) => models.stream(streamModel, context, options),
-    sessionManager: resolvedSessionManager
+    sessionManager: resolvedSessionManager,
+    agentOptions:
+      maxTurns !== undefined
+        ? {
+            // 只在 cli 层用现有钩子做护栏，不改 agent 循环：拦截工具并终止后续自动调用
+            beforeToolCall: async () => {
+              if (turnCount >= maxTurns) {
+                maxTurnsStopped = true
+                return {
+                  block: true,
+                  terminate: true,
+                  reason: `已达到最大回合数上限（--max-turns ${maxTurns}），工具未执行。请缩小任务范围或分步执行。`
+                }
+              }
+              return undefined
+            }
+          }
+        : undefined
   })
+
+  const unsubscribeTurns = session.subscribe((event) => {
+    if (event.type === 'turn_start') turnCount += 1
+  })
+
+  let interrupted = false
+  const onSigint = (): void => {
+    if (interrupted) {
+      // 第二次 Ctrl+C：知情逃生舱，强制结束
+      process.exit(130)
+    }
+    interrupted = true
+    process.stderr.write(
+      '\n收到 Ctrl+C，正在优雅停止当前模型流与子进程…（再按一次 Ctrl+C 强制退出）\n'
+    )
+    session.abort()
+  }
+  process.on('SIGINT', onSigint)
 
   try {
     const result = await runPrintMode(session, {
@@ -265,8 +316,17 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       thinking: args.thinking,
       showTools: args.showTools
     })
+    if (interrupted) return 130
+    if (maxTurnsStopped) {
+      process.stderr.write(
+        `\n已达到 --max-turns 上限（${maxTurns} 个回合），已安全停止自动继续（非报错）。可缩小任务范围或拆分步骤续跑。\n`
+      )
+      return 2
+    }
     return result.exitCode
   } finally {
+    process.off('SIGINT', onSigint)
+    unsubscribeTurns()
     session.dispose()
   }
 }
