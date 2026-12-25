@@ -192,9 +192,9 @@ type AssistantBlock =
 | T0 | 建立干净开发分支与基线（不新增代码） | 你（手动） | - | [ ] |
 | T1 | 统计纯函数：`packages/cli/src/interactive/stats-provider.ts` + `.test.ts` | 本地 Qwen | `--max-turns 15` | [x] |
 | T2 | 事件归约器：`packages/cli/src/interactive/adapter.ts` + `.test.ts` | 本地 Qwen | `--max-turns 20` | [x] |
-| T3a | `@kern/tui` 包脚手架与 Ink 依赖安装 + 冒烟测试（依赖与 tsconfig 不走模型） | 你（手动命令） | - | [ ] |
-| T3b | 思考块组件：`packages/tui/src/ThinkingBlock.tsx` + `.test.tsx`（+ `index.ts` 导出行） | 本地 Qwen | `--max-turns 15` | [ ] |
-| T3c | 状态栏组件：`packages/tui/src/StatusFooter.tsx` + `.test.tsx`（+ `index.ts` 导出行） | 本地 Qwen | `--max-turns 15` | [ ] |
+| T3a | `@kern/tui` 包脚手架与 Ink 依赖安装 + 冒烟测试（依赖与 tsconfig 不走模型） | 强模型执行固定脚本 | - | [x] |
+| T3b | 思考块组件：`packages/tui/src/ThinkingBlock.tsx` + `.test.tsx`（测试由强模型写契约，实现由本地 Qwen 写） | 本地 Qwen + 强模型测试 | `--max-turns 12` | [x] |
+| T3c | 状态栏组件：`packages/tui/src/StatusFooter.tsx` + `.test.tsx`（测试由强模型写契约，实现由本地 Qwen 写） | 本地 Qwen + 强模型测试 | `--max-turns 12` | [x] |
 | T4 | 最小扩展运行时（纯内存聚合版）：`packages/cli/src/extensions/runner.ts` + `.test.ts` | 本地 Qwen | `--max-turns 20` | [ ] |
 | T5 | 输入框组件：`packages/tui/src/EditorInput.tsx` + `.test.tsx`（+ `index.ts` 导出行） | 本地 Qwen | `--max-turns 18` | [ ] |
 | T6 | `<App>` 外壳与 `interactive` 模式接线：跨包集成与生命周期 | 强模型写（或本地 Qwen 出草稿后强 review） | `--max-turns 25` | [ ] |
