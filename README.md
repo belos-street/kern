@@ -203,6 +203,8 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 - **硬裁判 + 安全护栏**：必须本地跑过 `bun run typecheck` / `bun run lint` / `bun test` 才算完成；CLI 提供 `--max-turns` 和 `Ctrl+C` 优雅中断防跑飞。
 - **Review 不可省**：执行模型自报“测试通过”不算数，必须由强模型 review diff 后才能合并。
 
+这套自举流程已沉淀为项目自建 Skill [`.agents/skills/dogfood-self-evolution`](.agents/skills/dogfood-self-evolution/SKILL.md)：内置「强模型写测试契约 + 本地模型只写实现」分工铁律、切片红绿灯与七步闭环（含「规则回填」强制收尾），并附带开箱即用的派活采集脚本 `scripts/run-dogfood.ts`。以后直接对 AI 说「用 dogfooding 模式实现 XXX」即可触发。
+
 ## 与 PI 的对照
 
 保留并实现的 PI 核心机制：

@@ -56,17 +56,18 @@ bun run cli --list-models --base-url http://127.0.0.1:1234/v1 --no-api-key
 | `scripts/` | 工程辅助脚本（如 `check-spec-first.mjs`） |
 | `.githooks/` | git 钩子（可选，需执行 `git config core.hooksPath .githooks` 启用） |
 
-## 五、技能导航（`.agents/skills/`，经 grimoire 安装）
+## 五、技能导航（`.agents/skills/`）
 
-| 技能 | 入口文件 | 何时使用 |
-| --- | --- | --- |
-| `belos-street` | [skill.md](.agents/skills/belos-street/skill.md) | 写代码、写测试、review、提交、写教学文档前查对应 reference |
-| `grill-me` | [SKILL.md](.agents/skills/grill-me/SKILL.md) | 需求模糊、边界不清时做分层需求澄清 |
-| `frontend-design` | [skill.md](.agents/skills/frontend-design/skill.md) | 写教学 HTML、界面 / 未来 TUI 视觉或页面排版设计时 |
-| `ai-collab-system-bootstrap` | [skill.md](.agents/skills/ai-collab-system-bootstrap/skill.md) | 维护或向其他项目复制这套 AI 协作体系时 |
+| 技能 | 入口文件 | 何时使用 | 来源 |
+| --- | --- | --- | --- |
+| `dogfood-self-evolution` | [SKILL.md](.agents/skills/dogfood-self-evolution/SKILL.md) | 用户要求用 dogfooding / 自举 / 自改进 / 自进化模式开发 Kern，或本地模型写实现 + 强模型 review 时（含 `scripts/run-dogfood.ts` 派活脚本） | 项目自建（人工维护） |
+| `belos-street` | [skill.md](.agents/skills/belos-street/skill.md) | 写代码、写测试、review、提交、写教学文档前查对应 reference | grimoire |
+| `grill-me` | [SKILL.md](.agents/skills/grill-me/SKILL.md) | 需求模糊、边界不清时做分层需求澄清 | grimoire |
+| `frontend-design` | [skill.md](.agents/skills/frontend-design/skill.md) | 写教学 HTML、界面 / TUI 视觉或页面排版设计时 | grimoire |
+| `ai-collab-system-bootstrap` | [skill.md](.agents/skills/ai-collab-system-bootstrap/skill.md) | 维护或向其他项目复制这套 AI 协作体系时 | grimoire |
 
-> 技能管理工具：本机 `skill-kit`（grimoire）。同步技能用 `PYTHONPATH=<skill-kit路径> python3 -m grimoire add <name> --to .agents/skills --json`；安装记录见 `.agents/skills/.grimoire.json`。
-> 技能只放**跨项目可复用能力**；本项目专属约束放在 `.agents/rules/`。
+> 技能管理工具：本机 `skill-kit`（grimoire）只管理 `.agents/skills/.grimoire.json` 清单内的 4 个技能（同步用 `PYTHONPATH=<skill-kit路径> python3 -m grimoire add <name> --to .agents/skills --json`），不会触碰 `dogfood-self-evolution` 这个本项目原生自建技能。
+> grimoire 安装的通用技能保持跨项目可复用；`dogfood-self-evolution` 是刻意保留在仓库内的项目自进化工作流技能，与本项目红线配套。
 
 ## 六、规则索引（`.agents/rules/`，均 alwaysApply）
 
