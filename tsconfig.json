@@ -32,6 +32,6 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["packages"],
+  "include": ["packages", "docs/teaching/examples"],
   "exclude": ["node_modules"]
 }
