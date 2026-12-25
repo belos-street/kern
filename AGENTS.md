@@ -14,8 +14,12 @@
 ## 二、技术栈与包结构
 
 - **运行时**：Bun（当前验证版本 1.4.x），原生运行 `.ts`（带 `.ts` 后缀的相对 import）
-- **语言**：TypeScript（`strict`、`noUncheckedIndexedAccess`），单引号 / 无分号 / 2 空格（oxfmt）
-- **Lint / Format**：oxlint / oxfmt
+- **语言**：TypeScript（`strict`、`noUncheckedIndexedAccess`）
+- **Lint / Format**：oxlint / oxfmt（配置见 `.oxfmtrc.jsonc`、`.oxlintrc.json`）
+- **代码风格硬约束（写代码必读）**：
+  1. **单引号、无分号、禁止行尾逗号（`trailingComma: "none"`）、2 空格缩进**；相对 import **必须显式带 `.ts` 后缀**（如 `./stats-provider.ts`；tsx 带 `.tsx`）。
+  2. 写完代码后**必须先运行 `bun run format`**，然后运行 `bun run format:check` 确认格式通过。
+  3. 完工前必须运行 **`bun run check`**（含 typecheck + lint + format:check + test），**不允许只跑自己新写的 `bun test` 就交差**。
 - **测试**：`bun:test`（测试文件就近放在各包 `src/` 下，命名 `*.test.ts`）
 - **运行时依赖**：**0 个**（HTTP / SSE / JSON Schema 子集校验均手写，不随意引入 npm 运行时依赖）
 - **包依赖方向**：`@kern/cli` → `@kern/agent` → `@kern/ai`（只准向下依赖）
@@ -25,7 +29,7 @@
 
 ```bash
 bun install                     # 安装并链接 workspace 包
-bun run check                   # 一键跑 typecheck + lint + test
+bun run check                   # 一键跑 typecheck + lint + format:check + test
 bun run typecheck               # tsc --noEmit
 bun run lint                    # oxlint packages
 bun run format                  # oxfmt --write packages

@@ -173,7 +173,7 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 ## 开发与验证
 
 ```bash
-bun run check        # typecheck + lint + test
+bun run check        # typecheck + lint + format:check + test
 bun test packages    # 99 条测试
 bun run typecheck
 bun run lint

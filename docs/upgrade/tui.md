@@ -292,11 +292,11 @@ bun run cli \
   --thinking --show-tools \
   --max-turns 20 \
   --cwd /Users/belos/code/personal/kern \
-  -p '你是 TypeScript 工程师。任务：只准创建以下 2 个文件，禁止修改任何已有文件，禁止引入第三方依赖：
+  -p '你是 TypeScript 工程师。任务：只准创建以下 2 个文件，禁止修改任何已有文件（包括 stats-provider 那两个文件也不许动），禁止引入第三方依赖：
 1. packages/cli/src/interactive/adapter.ts
 2. packages/cli/src/interactive/adapter.test.ts
 
-先用 read 工具读 packages/agent/src/types.ts 看 AgentEvent 与 AssistantMessageEvent 定义（import type { AgentEvent } from "@kern/agent"）。然后严格实现以下导出类型与函数签名（不得改名或改字段）：
+先用 read 工具读 packages/agent/src/types.ts 看 AgentEvent 与 AssistantMessageEvent 定义（import type { AgentEvent } from "@kern/agent"）。严格实现以下导出类型与函数签名（不得改名或改字段）：
 export type ChatBlock =
   | { kind: "thinking"; key: string; contentIndex: number; text: string; status: "streaming" | "done"; startedAt: number; durationMs?: number }
   | { kind: "text"; key: string; contentIndex: number; text: string }
@@ -305,26 +305,37 @@ export interface ChatViewState { blocks: ChatBlock[]; assistantSeq: number; acti
 export function createChatViewState(): ChatViewState
 export function applyAgentEvent(state: ChatViewState, event: AgentEvent): ChatViewState
 
-归约规则（返回新 state 对象，不原地修改传入参数；不需要变的引用可复用）：
+归约规则（必须返回新 state 对象，绝不原地修改传入的 state 或 state.blocks 或其中的块对象）：
 1. createChatViewState() 返回 { blocks: [], assistantSeq: -1, activeAssistant: false }。
-2. event.type === "message_start" 且 event.message.role === "assistant"：返回新 state，assistantSeq 加 1，activeAssistant 设为 true，blocks 不变。
-3. event.type === "message_end" 且 event.message.role === "assistant"：activeAssistant 设为 false，并把 blocks 里所有 status === "streaming" 的 thinking 块标为 status "done"。
-4. event.type === "message_update"（仅当 state.activeAssistant 为 true 时处理，否则原样返回 state），inner = event.assistantMessageEvent：
-   - inner.type === "thinking_start"：生成 key = "th-" + state.assistantSeq + "-" + inner.contentIndex；若 blocks 中已有同 key 项则不变，否则在末尾追加 { kind: "thinking", key, contentIndex: inner.contentIndex, text: "", status: "streaming", startedAt: Date.now() }。
-   - inner.type === "thinking_delta"：找到 key === "th-" + state.assistantSeq + "-" + inner.contentIndex 的 thinking 块，不可变地把它的 text 追加 inner.delta；找不到则不变。
-   - inner.type === "thinking_end"：把该 thinking 块 status 改为 "done"，durationMs 设为 Math.max(0, Date.now() - startedAt)；找不到则不变。
-   - inner.type === "text_delta"：先把 blocks 里仍为 "streaming" 的 thinking 块标为 "done"；再找 key === "tx-" + state.assistantSeq + "-" + inner.contentIndex 的 text 块，有则不可变追加 text = inner.delta，无则在末尾新建 { kind: "text", key: "tx-" + state.assistantSeq + "-" + inner.contentIndex, contentIndex: inner.contentIndex, text: inner.delta }。
-5. event.type === "tool_execution_start"：在末尾追加 { kind: "tool", key: "tool-" + event.toolCallId, toolCallId: event.toolCallId, toolName: event.toolName, argsPreview: JSON.stringify(event.args).slice(0, 80), status: "running" }。
-6. event.type === "tool_execution_end"：按 key === "tool-" + event.toolCallId 找到对应 tool 块，更新 status: "done"、isError: event.isError、durationMs: event.durationMs。禁止 push 到末尾或改变它在 blocks 中的原位置（并行工具乱序结束时块位置必须保持发起时的顺序）。
-7. 其他所有事件类型都返回不改变内容的 state。
+2. event.type === "message_start" 且 event.message.role === "assistant"：返回新 state，assistantSeq 加 1，activeAssistant 设为 true，blocks 引用不变。注意 user 或 toolResult 的 message_start 不处理。
+3. event.type === "message_end" 且 event.message.role === "assistant"：activeAssistant 设为 false，并把 blocks 里所有 status === "streaming" 的 thinking 块标为 status "done"（不设置 durationMs，保持 undefined）。
+4. event.type === "message_update"：仅当 state.activeAssistant === true 时处理，否则直接返回原 state 引用。inner = event.assistantMessageEvent：
+   - inner.type === "thinking_start"：key = "th-" + state.assistantSeq + "-" + inner.contentIndex；若已有同 key 块则不变，否则末尾追加 { kind: "thinking", key, contentIndex: inner.contentIndex, text: "", status: "streaming", startedAt: Date.now() }。
+   - inner.type === "thinking_delta"：找 key === "th-" + state.assistantSeq + "-" + inner.contentIndex 的 thinking 块，不可变替换该块为 text 追加 inner.delta 的新对象；找不到则返回原 state。
+   - inner.type === "thinking_end"：把该 thinking 块替换为 status: "done" 且 durationMs = Math.max(0, Date.now() - startedAt) 的新对象；找不到则返回原 state。
+   - inner.type === "text_delta"：若 blocks 里存在 status === "streaming" 的 thinking 块，把它们标为 "done"（durationMs 保持 undefined）；再处理 text 块：key = "tx-" + state.assistantSeq + "-" + inner.contentIndex，有则不可变追加 text = inner.delta，无则在末尾新建 { kind: "text", key, contentIndex: inner.contentIndex, text: inner.delta }。
+5. event.type === "tool_execution_start"：不受 activeAssistant 限制（真实事件顺序里工具是在 assistant 的 message_end 之后执行的！必须处理）。在末尾追加 { kind: "tool", key: "tool-" + event.toolCallId, toolCallId: event.toolCallId, toolName: event.toolName, argsPreview: (JSON.stringify(event.args) ?? "").slice(0, 80), status: "running" }。
+6. event.type === "tool_execution_end"：同样不受 activeAssistant 限制。按 key === "tool-" + event.toolCallId 找到对应 tool 块（找不到则不变），不可变替换该块为 status: "done"、isError: event.isError、durationMs: event.durationMs 的新对象。禁止 push 到末尾或改变它在 blocks 中的索引位置。
+7. 其他所有事件类型直接返回原 state 引用。
 
-在 adapter.test.ts 用 bun:test 写测试覆盖：thinking 流式累积后在 text_delta 到来时自动变成 done；两次 thinking 同 turn 不同 contentIndex 不串台；不在 activeAssistant 时 message_update 被忽略；并行工具 call_A 先发 start、call_B 后发 start，call_B 先结束而 blocks 里 A 仍在 B 前面且顺序未变；applyAgentEvent 不修改传入的旧 state 引用。运行 bun test packages/cli/src/interactive/adapter.test.ts 直到全过。'
+关键边界对照表（测试必须按此精确断言）：
+| 场景 | 期望结果 |
+| user 的 message_start | state 完全不变（assistantSeq 仍 -1，activeAssistant 仍 false，返回原引用） |
+| 第 1 条 assistant 的 message_start | assistantSeq=0，activeAssistant=true |
+| assistantSeq=0 时 contentIndex=0 的 thinking_delta "abc"（未发 thinking_start） | blocks 不变（不自动建 thinking 块） |
+| assistantSeq=0 时 contentIndex=1 的 text_delta "hi" 后接另一个 contentIndex=2 的 text_delta "yo" | blocks 长度 +2，key 分别为 tx-0-1 和 tx-0-2 |
+| text_delta 自动关闭 thinking 块后接 thinking_end 事件 | thinking 块已是 done，thinking_end 只把 durationMs 填上 |
+| args 为 {"a":"1"} 且长度不超过 80 字符 | argsPreview 为 JSON 字符串原样 |
+
+测试要求（在 adapter.test.ts 用 bun:test）：覆盖上面边界对照表全部行，外加：thinking_delta 累积后在 text_delta 到来时 status 变 done 且 durationMs 为 undefined；两个不同 contentIndex 的 thinking 不串台；activeAssistant=false 时 message_update 返回原引用（=== 断言）；并行工具 call_A 先发 start、call_B 后发 start（注意发送时 assistant 已 message_end、activeAssistant=false），call_B 先 tool_execution_end 而 blocks 中 call_A 仍在 call_B 前面且 A 状态更新正确；深冻结 Object.freeze(state) 与 Object.freeze(state.blocks) 调用 applyAgentEvent 不抛 TypeError。最后运行 bun test packages/cli/src/interactive/adapter.test.ts 直到全过。
+
+代码风格硬约束：单引号、无分号、禁止尾逗号（trailingComma: none）、相对 import 显式带 .ts 或 .tsx 后缀（如 "./adapter.ts"）；文件写完后必须先运行 bun run format，再运行指定测试，最后运行 bun run check（含 typecheck/lint/format:check/test）全部通过才算完成'
 ```
 
 **跑完自检**：
 
 ```bash
-bun test packages/cli/src/interactive/adapter.test.ts && bun run typecheck
+bun run format:check && bun test packages/cli/src/interactive/adapter.test.ts && bun run check
 git status --short
 ```
 
@@ -424,7 +435,9 @@ bun run cli \
   · 否则行内容为 `▸ 已思考 · ${props.text.length} 字（Tab 展开）`。
 - 禁止 import @kern/cli 或 @kern/agent。
 
-测试文件用 bun:test 与 ink-testing-library 的 render（import { render } from "ink-testing-library"），每次 render 后记得 app.unmount()，断言 app.lastFrame()：1) expanded=true 时输出包含完整思考文本；2) expanded=false 且 durationMs=3200 时包含 3.2s 与字数；3) expanded=false 无 durationMs 时不包含 s 秒数而是字数；4) text 为空且 expanded=true 不抛错。运行 bun test packages/tui/src/ThinkingBlock.test.tsx 确保全部通过。'
+测试文件用 bun:test 与 ink-testing-library 的 render（import { render } from "ink-testing-library"），每次 render 后记得 app.unmount()，断言 app.lastFrame()：1) expanded=true 时输出包含完整思考文本；2) expanded=false 且 durationMs=3200 时包含 3.2s 与字数；3) expanded=false 无 durationMs 时不包含 s 秒数而是字数；4) text 为空且 expanded=true 不抛错。运行 bun test packages/tui/src/ThinkingBlock.test.tsx 确保全部通过。
+
+代码风格硬约束：单引号、无分号、禁止尾逗号（trailingComma: none）、相对 import 显式带 .ts 或 .tsx 后缀（如 "./adapter.ts"）；文件写完后必须先运行 bun run format，再运行指定测试，最后运行 bun run check（含 typecheck/lint/format:check/test）全部通过才算完成'
 ```
 
 **跑完自检**：
@@ -485,7 +498,9 @@ export function StatusFooter(props: StatusFooterProps)
 - 第 2 行：<Text dimColor>…</Text>，内容为：props.cwdLabel +（props.gitBranch 存在时拼 ` (${props.gitBranch})`）+ ` · 扩展 ${props.extensionCount} 个`，再取 props.extensionStatuses.map(s => s.text).join("  ") 得到 statusText，若 statusText 非空则末尾追加 ` · ${statusText}`。
 - 不用 emoji（箭头 ↑ ↓ 属于普通符号可以用）。
 
-测试用 ink-testing-library 的 render 并 unmount，断言：cacheHitRate 为 null 时 frame 含 CH— 且不含 CH0；cacheHitRate=65 时含 CH65.0%；extensionCount=2 且 extensionStatuses=[{key:"mcp", text:"mcp: 3 servers"}] 时第二行含 `扩展 2 个` 和 `mcp: 3 servers`；modelId 显示在输出里。运行 bun test packages/tui/src/StatusFooter.test.tsx 直到通过。'
+测试用 ink-testing-library 的 render 并 unmount，断言：cacheHitRate 为 null 时 frame 含 CH— 且不含 CH0；cacheHitRate=65 时含 CH65.0%；extensionCount=2 且 extensionStatuses=[{key:"mcp", text:"mcp: 3 servers"}] 时第二行含 `扩展 2 个` 和 `mcp: 3 servers`；modelId 显示在输出里。运行 bun test packages/tui/src/StatusFooter.test.tsx 直到通过。
+
+代码风格硬约束：单引号、无分号、禁止尾逗号（trailingComma: none）、相对 import 显式带 .ts 或 .tsx 后缀（如 "./adapter.ts"）；文件写完后必须先运行 bun run format，再运行指定测试，最后运行 bun run check（含 typecheck/lint/format:check/test）全部通过才算完成'
 ```
 
 **跑完自检**：
@@ -551,7 +566,9 @@ export class ExtensionRunner {
 - getTools() 返回所有扩展注册工具的拼接数组（按注册顺序）。
 - getStatuses() 返回 statuses Map 按 key 字典序排序后的 { key, text } 数组。
 - runBeforeToolCall 按扩展 load 顺序、扩展内 handler 注册顺序逐个 await 执行；若某个 handler 返回非空对象且 .block === true，立即短路返回 { block: true, reason: r.reason ?? "被扩展拦截", ...(r.terminate !== undefined ? { terminate: r.terminate } : {}) }，后面的 handler 不再执行；全部执行完没有 block 则返回 undefined。
-- 测试覆盖：多个扩展工具按顺序聚合；第一个 block 短路且后一个 handler 计数为 0（不被调用）；没有拦截时返回 undefined；setStatus 设置与传 undefined 删除，且 getStatuses 按键排序；每次 setStatus 触发 onChange；getLoadedExtensions 返回正确的 name/source/toolNames。运行 bun test packages/cli/src/extensions/runner.test.ts 确认全部通过。'
+- 测试覆盖：多个扩展工具按顺序聚合；第一个 block 短路且后一个 handler 计数为 0（不被调用）；没有拦截时返回 undefined；setStatus 设置与传 undefined 删除，且 getStatuses 按键排序；每次 setStatus 触发 onChange；getLoadedExtensions 返回正确的 name/source/toolNames。运行 bun test packages/cli/src/extensions/runner.test.ts 确认全部通过。
+
+代码风格硬约束：单引号、无分号、禁止尾逗号（trailingComma: none）、相对 import 显式带 .ts 或 .tsx 后缀（如 "./adapter.ts"）；文件写完后必须先运行 bun run format，再运行指定测试，最后运行 bun run check（含 typecheck/lint/format:check/test）全部通过才算完成'
 ```
 
 **跑完自检**：
@@ -607,7 +624,9 @@ export function EditorInput(props: EditorInputProps)
   · 若 key.downArrow 为 true：若 historyIndex >= 0，historyIndex + 1 >= history.length 时重置 historyIndex 为 -1 并清空 value，否则 historyIndex 加 1 并取对应 history 值。
   · 其余普通可打印输入（input 非空且不以控制字符开头）直接拼到 value 末尾。
 - 渲染：<Box borderStyle="round" borderColor={props.disabled ? "gray" : "cyan"} paddingX={1}><Text color={props.disabled ? "gray" : "green"}>❯ </Text><Text>{props.valueDisplay ?? ...}</Text></Box> 不需要 valueDisplay 字段——直接渲染 value，当 value 为空且 props.placeholder 存在时显示 <Text dimColor>{props.placeholder}</Text>，否则显示 <Text>{value}</Text>。
-- 测试用 bun:test 与 ink-testing-library 的 render，注意 ink 的 useInput 在非 TTY 模拟时依赖传入 props 或 ink-testing-library 自带 stdin（ink-testing-library 的 render 默认提供模拟 stdin，调用 app.stdin.write("abc") 发送字符、app.stdin.write("\r") 模拟回车、app.stdin.write("\u007F") 模拟删除键；注意每次 write 后等微任务 await new Promise(r => setTimeout(r, 10)) 再读状态或断言 onSubmit 调用记录）。用测试断言：输入 abc 后回车触发 onSubmit("abc") 一次；纯空格回车不触发 onSubmit；空输入不触发。运行 bun test packages/tui/src/EditorInput.test.tsx 直到通过。'
+- 测试用 bun:test 与 ink-testing-library 的 render，注意 ink 的 useInput 在非 TTY 模拟时依赖传入 props 或 ink-testing-library 自带 stdin（ink-testing-library 的 render 默认提供模拟 stdin，调用 app.stdin.write("abc") 发送字符、app.stdin.write("\r") 模拟回车、app.stdin.write("\u007F") 模拟删除键；注意每次 write 后等微任务 await new Promise(r => setTimeout(r, 10)) 再读状态或断言 onSubmit 调用记录）。用测试断言：输入 abc 后回车触发 onSubmit("abc") 一次；纯空格回车不触发 onSubmit；空输入不触发。运行 bun test packages/tui/src/EditorInput.test.tsx 直到通过。
+
+代码风格硬约束：单引号、无分号、禁止尾逗号（trailingComma: none）、相对 import 显式带 .ts 或 .tsx 后缀（如 "./adapter.ts"）；文件写完后必须先运行 bun run format，再运行指定测试，最后运行 bun run check（含 typecheck/lint/format:check/test）全部通过才算完成'
 ```
 
 **跑完自检**：

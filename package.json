@@ -14,7 +14,7 @@
     "lint": "oxlint packages",
     "format": "oxfmt --write packages",
     "format:check": "oxfmt --check packages",
-    "check": "bun run typecheck && bun run lint && bun run test"
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun run test"
   },
   "devDependencies": {
     "@types/bun": "latest",

@@ -46,6 +46,8 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('- read: Read a UTF-8 text file with line numbers.')
     expect(prompt).toContain(`<cwd>${cwd}</cwd>`)
     expect(prompt).toContain('Always run tests.')
+    expect(prompt).toContain('import extension conventions')
+    expect(prompt).toContain('Before finishing code changes')
     expect(prompt).toContain(`<project_instructions path="${join(cwd, 'AGENTS.md')}">`)
   })
 
@@ -56,6 +58,8 @@ describe('buildSystemPrompt', () => {
 
     expect(prompt).not.toContain('Available tools:')
     expect(prompt).not.toContain('Use bash')
+    expect(prompt).not.toContain('import extension conventions')
+    expect(prompt).not.toContain('Before finishing code changes')
     expect(prompt).not.toContain('Project-specific instructions')
     expect(prompt).toContain(`<cwd>${cwd}</cwd>`)
   })

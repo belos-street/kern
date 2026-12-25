@@ -27,8 +27,16 @@ function buildRules(toolNames: Set<string>): string[] {
     rules.push('Read files before editing them; do not guess file contents')
   if (toolNames.has('edit') || toolNames.has('write')) {
     rules.push('Use edit for targeted changes and write only for new files or full rewrites')
+    rules.push(
+      'Match neighboring file style exactly: check formatter config (e.g. trailing commas, semicolons) and import extension conventions'
+    )
   }
-  if (toolNames.has('bash')) rules.push('Use bash to run commands and tests')
+  if (toolNames.has('bash')) {
+    rules.push('Use bash to run commands and tests')
+    rules.push(
+      'Before finishing code changes, run the formatter, format check, lint, typecheck and tests (e.g. the project check script), not only your new test file'
+    )
+  }
   rules.push('Be concise in your responses')
   rules.push('Show file paths clearly when working with files')
   rules.push('Do not claim a command or test passed unless you actually ran it')
