@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@kern/agent": "workspace:*",
-    "@kern/ai": "workspace:*"
+    "@kern/ai": "workspace:*",
+    "@kern/tui": "workspace:*"
   }
 }
