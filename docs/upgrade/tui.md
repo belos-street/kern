@@ -196,7 +196,7 @@ type AssistantBlock =
 | T3b | 思考块组件：`packages/tui/src/ThinkingBlock.tsx` + `.test.tsx`（测试由强模型写契约，实现由本地 Qwen 写） | 本地 Qwen + 强模型测试 | `--max-turns 12` | [x] |
 | T3c | 状态栏组件：`packages/tui/src/StatusFooter.tsx` + `.test.tsx`（测试由强模型写契约，实现由本地 Qwen 写） | 本地 Qwen + 强模型测试 | `--max-turns 12` | [x] |
 | T4 | 最小扩展运行时（纯内存聚合版）：`packages/cli/src/extensions/runner.ts` + `.test.ts`（强模型写测试契约） | 本地 Qwen 一次通过 | `--max-turns 10` | [x] |
-| T5 | 输入框组件：`packages/tui/src/EditorInput.tsx` + `.test.tsx`（+ `index.ts` 导出行） | 本地 Qwen | `--max-turns 18` | [ ] |
+| T5 | 输入框组件：`packages/tui/src/EditorInput.tsx` + `.test.tsx`（强模型写测试契约） | 本地 Qwen 一次通过 | `--max-turns 10` | [x] |
 | T6 | `<App>` 外壳与 `interactive` 模式接线：跨包集成与生命周期 | 强模型写（或本地 Qwen 出草稿后强 review） | `--max-turns 25` | [ ] |
 | T7 | 总验收与真实模型 dogfooding 体验（在终端跑起 Kern TUI 再让它给自己加个功能） | 你 + 我（强模型） | - | [ ] |
 
