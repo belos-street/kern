@@ -29,7 +29,7 @@ function contextColor(props: StatusFooterProps): 'red' | 'yellow' | undefined {
 export function StatusFooter(props: StatusFooterProps) {
   const tokens = `↑${props.inputTokens} ↓${props.outputTokens}`
   const cache = props.cacheReadTokens > 0 ? ` R${props.cacheReadTokens}` : ''
-  const hitRate = props.cacheHitRate === null ? 'CH—' : `CH${props.cacheHitRate.toFixed(1)}%`
+  const hitRate = ` ${props.cacheHitRate === null ? 'CH—' : `CH${props.cacheHitRate.toFixed(1)}%`}`
   const secondLine =
     props.cwdLabel +
     (props.gitBranch ? ` (${props.gitBranch})` : '') +

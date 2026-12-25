@@ -22,6 +22,18 @@ test('typing text and pressing enter submits trimmed value and clears input', as
   }
 })
 
+test('pasted text and enter in one chunk submits immediately without stale value', async () => {
+  const submitted: string[] = []
+  const app = render(<EditorInput onSubmit={(t) => submitted.push(t)} />)
+  try {
+    app.stdin.write('/plugins\r')
+    await tick()
+    expect(submitted).toEqual(['/plugins'])
+  } finally {
+    app.unmount()
+  }
+})
+
 test('empty or whitespace-only enter does not submit', async () => {
   const submitted: string[] = []
   const app = render(<EditorInput onSubmit={(t) => submitted.push(t)} />)
