@@ -451,7 +451,7 @@ describe('CLI', () => {
     expect(result.stderr).toContain('✓ bash')
   })
 
-  test('--max-turns brakes an infinite tool-call loop without another LLM request', async () => {
+  test('--max-turns lets N tool rounds run and brakes round N+1 tools before another LLM request', async () => {
     const workDir = makeTempDir()
     const projectDir = join(workDir, 'project')
     const sessionDir = join(workDir, 'sessions')
@@ -498,7 +498,8 @@ describe('CLI', () => {
       { KERN_SESSION_DIR: sessionDir }
     )
 
-    expect(llmCalls).toBe(3)
+    // 第 1~3 轮工具正常执行，第 4 轮模型又请求工具时被拦截并 terminate，因此第 5 次 LLM 请求不会发生
+    expect(llmCalls).toBe(4)
     expect(result.exitCode).toBe(2)
     expect(result.stderr).toContain('--max-turns')
   })

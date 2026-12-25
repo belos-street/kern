@@ -95,7 +95,7 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 | `--json` / `--mode <text\|json>` | 输出模式（显式 `--json` / `--mode` 优先于 `-p`，不会互相覆盖回 text） |
 | `--thinking` | text 模式下流式打印思考过程（TTY 灰色显示，非 TTY 用 `▸ 思考过程` 前缀） |
 | `--show-tools` | text 模式下把工具调用与耗时摘要写到 stderr（stdout 保持纯回答文本） |
-| `--max-turns <n>` | 最大自动回合数护栏：超限后拦截后续工具调用并安全结束（退出码 `2`），防死循环（默认不限） |
+| `--max-turns <n>` | 工具执行轮数护栏：前 N 轮工具正常执行，第 N+1 轮再请求工具时拦截并安全结束（退出码 `2`），防死循环（默认不限） |
 | `--model <id>` | 模型 id，默认 `$KERN_MODEL` → `$DEFAULT_MODEL` → `gpt-4o-mini` |
 | `--base-url <url>` | OpenAI-compatible 端点，默认 `$KERN_BASE_URL` / `$OPENAI_BASE_URL` |
 | `--api-key <key>` | API Key，默认 `$KERN_API_KEY` / `$OPENAI_API_KEY` |

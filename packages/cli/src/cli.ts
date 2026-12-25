@@ -44,7 +44,7 @@ Options:
   --mode <text|json>        Select output mode
   --thinking                Stream thinking content in dim gray (text mode only)
   --show-tools              Print tool call summaries to stderr (text mode only)
-  --max-turns <n>           Max agent turns before stopping cleanly (exit code 2; default: unlimited)
+  --max-turns <n>           Max tool-execution turns before stopping cleanly (exit code 2; default: unlimited)
                             Use for dogfooding runs to prevent runaway loops.
   --model <id>              Model id (default: $KERN_MODEL -> $DEFAULT_MODEL -> gpt-4o-mini)
   --base-url <url>          OpenAI-compatible base URL, include /v1 for local servers
@@ -277,7 +277,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         ? {
             // 只在 cli 层用现有钩子做护栏，不改 agent 循环：拦截工具并终止后续自动调用
             beforeToolCall: async () => {
-              if (turnCount >= maxTurns) {
+              // 允许前 maxTurns 轮工具正常执行，第 maxTurns+1 次还想调工具时才刹车
+              if (turnCount > maxTurns) {
                 maxTurnsStopped = true
                 return {
                   block: true,
