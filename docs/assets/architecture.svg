@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 730" width="920" height="730" role="img" aria-label="Kern 三层架构与数据流图">
+  <defs>
+    <marker id="arrowDep" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L7 4 L1 7 Z" fill="#475569"/>
+    </marker>
+    <marker id="arrowEvent" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L7 4 L1 7 Z" fill="#2563eb"/>
+    </marker>
+  </defs>
+
+  <!-- 浅色底板在浅色 / 深色 GitHub 主题下都保持可读 -->
+  <rect x="20" y="20" width="880" height="690" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <text x="44" y="60" font-size="21" font-weight="700" fill="#0f172a">Kern · 极简版 PI 三层架构与数据流</text>
+    <text x="44" y="84" font-size="12.5" fill="#475569">单向依赖：cli → agent → ai（灰色箭头向下）；事件订阅：下层把事件流推给上层（蓝色箭头向上）</text>
+
+    <!-- 第 1 层：cli -->
+    <rect x="44" y="104" width="832" height="124" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+    <text x="64" y="136" font-size="16" font-weight="700" fill="#1d4ed8" font-family="'SFMono-Regular', Consolas, monospace">@kern/cli</text>
+    <text x="64" y="160" font-size="13" font-weight="600" fill="#1e3a8a">Harness 产品层</text>
+    <text x="64" y="182" font-size="11.5" fill="#334155">会话 / 工具 / 提示词</text>
+    <text x="64" y="200" font-size="11.5" fill="#334155">输出模式 · 未来插件宿主</text>
+
+    <g fill="#ffffff" stroke="#93c5fd" stroke-width="1.2">
+      <rect x="232" y="130" width="148" height="72" rx="8"/>
+      <rect x="390" y="130" width="148" height="72" rx="8"/>
+      <rect x="548" y="130" width="148" height="72" rx="8"/>
+      <rect x="706" y="130" width="148" height="72" rx="8"/>
+    </g>
+    <g font-size="13.5" font-weight="600" fill="#0f172a" text-anchor="middle">
+      <text x="306" y="156">AgentSession</text>
+      <text x="464" y="156">SessionManager</text>
+      <text x="622" y="156">内置工具 (4)</text>
+      <text x="780" y="156">Print / JSON</text>
+    </g>
+    <g font-size="11" fill="#475569" text-anchor="middle">
+      <text x="306" y="180">组装一切 + 消息落盘</text>
+      <text x="464" y="180">JSONL · id/parentId</text>
+      <text x="622" y="180" font-size="10.5">read/write/edit/bash</text>
+      <text x="780" y="180">非交互运行模式</text>
+    </g>
+
+    <!-- cli <-> agent 连线 -->
+    <path d="M290 230 V284" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrowDep)"/>
+    <text x="302" y="261" font-size="11.5" fill="#334155">prompt() / 组装工具与模型</text>
+    <path d="M560 288 V234" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowEvent)"/>
+    <text x="572" y="261" font-size="11.5" font-weight="600" fill="#2563eb">AgentEvent 事件流</text>
+
+    <!-- 第 2 层：agent -->
+    <rect x="44" y="290" width="832" height="124" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="64" y="322" font-size="16" font-weight="700" fill="#15803d" font-family="'SFMono-Regular', Consolas, monospace">@kern/agent</text>
+    <text x="64" y="346" font-size="13" font-weight="600" fill="#14532d">Agent 内核层</text>
+    <text x="64" y="368" font-size="11.5" fill="#334155">状态 + 循环 + 队列</text>
+    <text x="64" y="386" font-size="11.5" fill="#334155">无插件注册表 · 无 UI</text>
+
+    <g fill="#ffffff" stroke="#86efac" stroke-width="1.2">
+      <rect x="232" y="316" width="148" height="72" rx="8"/>
+      <rect x="390" y="316" width="148" height="72" rx="8"/>
+      <rect x="548" y="316" width="148" height="72" rx="8"/>
+      <rect x="706" y="316" width="148" height="72" rx="8"/>
+    </g>
+    <g font-size="13.5" font-weight="600" fill="#0f172a" text-anchor="middle">
+      <text x="306" y="342">Agent</text>
+      <text x="464" y="342">agentLoop</text>
+      <text x="622" y="342">工具执行</text>
+      <text x="780" y="342">AgentEvent</text>
+    </g>
+    <g font-size="11" fill="#475569" text-anchor="middle">
+      <text x="306" y="366">状态 · steer/followUp</text>
+      <text x="464" y="366">turn 循环</text>
+      <text x="622" y="366">并发/串行 · hooks</text>
+      <text x="780" y="366">生命周期事件协议</text>
+    </g>
+
+    <!-- agent <-> ai 连线 -->
+    <path d="M290 416 V470" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrowDep)"/>
+    <text x="302" y="447" font-size="11.5" fill="#334155">streamFn(model, context)</text>
+    <path d="M560 474 V420" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowEvent)"/>
+    <text x="572" y="447" font-size="11.5" font-weight="600" fill="#2563eb">AssistantMessageEvent</text>
+
+    <!-- 第 3 层：ai -->
+    <rect x="44" y="476" width="832" height="112" rx="12" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="64" y="506" font-size="16" font-weight="700" fill="#b45309" font-family="'SFMono-Regular', Consolas, monospace">@kern/ai</text>
+    <text x="64" y="530" font-size="13" font-weight="600" fill="#78350f">LLM 边界层</text>
+    <text x="64" y="552" font-size="11.5" fill="#334155">只懂模型与工具声明</text>
+    <text x="64" y="570" font-size="11.5" fill="#334155">不懂 agent / 会话</text>
+
+    <g fill="#ffffff" stroke="#fcd34d" stroke-width="1.2">
+      <rect x="232" y="494" width="148" height="72" rx="8"/>
+      <rect x="390" y="494" width="148" height="72" rx="8"/>
+      <rect x="548" y="494" width="148" height="72" rx="8"/>
+      <rect x="706" y="494" width="148" height="72" rx="8"/>
+    </g>
+    <g font-size="13.5" font-weight="600" fill="#0f172a" text-anchor="middle">
+      <text x="306" y="520">Context / Tool</text>
+      <text x="464" y="520">EventStream</text>
+      <text x="622" y="520">Models</text>
+      <text x="780" y="520">Provider</text>
+    </g>
+    <g font-size="11" fill="#475569" text-anchor="middle">
+      <text x="306" y="544">JSON Schema 参数</text>
+      <text x="464" y="544">AsyncIterable+result</text>
+      <text x="622" y="544">Provider 注册表</text>
+      <text x="780" y="544">OpenAI 兼容 + faux</text>
+    </g>
+
+    <!-- ai -> 外部服务 -->
+    <path d="M548 590 V622" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#arrowDep)"/>
+    <text x="560" y="611" font-size="11.5" fill="#334155">HTTP SSE · POST /chat/completions</text>
+
+    <!-- 外部模型服务 -->
+    <rect x="232" y="624" width="624" height="52" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.3" stroke-dasharray="6 4"/>
+    <text x="544" y="655" font-size="12.5" fill="#334155" text-anchor="middle">外部模型服务：DeepSeek / OpenAI · 本地 LM Studio (:1234) / Ollama (:11434) · faux (测试)</text>
+  </g>
+</svg>

@@ -4,15 +4,21 @@
 
 ## 1. 分层与依赖方向
 
-```
-@kern/cli  (harness：会话 / 工具 / prompt / 输出模式)
-    ↓ 只依赖 @kern/agent 与 @kern/ai
-@kern/agent  (状态与循环：Agent / agentLoop / AgentEvent)
-    ↓ 只依赖 @kern/ai
-@kern/ai  (LLM 边界：类型 / 事件流 / Provider / 校验)
-    ↓
-外部 HTTP（OpenAI-compatible）
-```
+![Kern 三层架构与数据流](./assets/architecture.svg)
+
+> 图源文件：[architecture.svg](./assets/architecture.svg)（纯 SVG，可直接改）。依赖只能自上而下（`cli → agent → ai`），事件订阅则反向流动（下层把事件推给上层订阅者）。
+
+### Monorepo（Bun Workspaces）
+
+本项目已经是 monorepo：根目录 `package.json` 声明了 `"workspaces": ["packages/*"]`，内含三个 workspace 包：
+
+- `@kern/ai`（`packages/ai`）：无任何运行时依赖。
+- `@kern/agent`（`packages/agent`）：依赖 `"@kern/ai": "workspace:*"`。
+- `@kern/cli`（`packages/cli`）：依赖 `"@kern/ai"`、`"@kern/agent"`（均为 `workspace:*`）。
+
+Bun 安装后会在 `packages/agent/node_modules/@kern/`、`packages/cli/node_modules/@kern/` 下放指向兄弟包的软链接；`tsconfig.json` 的 `paths` 也直接映射到源码 `src/index.ts`，所以改底层源码无需先 build 就能生效。这与 PI 官方 monorepo（`packages/ai`、`packages/agent`、`packages/coding-agent` 等）的组织方式一致。
+
+后续专用组件**应该**作为新的 workspace 包加入，而不是塞进现有包：例如 `@kern/tui`（`packages/tui`，终端渲染）、可选工具包（`packages/tools`：grep / glob / git / web-fetch）、MCP 客户端包、权限审批或 Git 快照扩展包（以 `cli` 为宿主的插件包）。通用原则与拆分边界见 [docs/upgrade/README.md](./upgrade/README.md)。
 
 规约：
 
@@ -70,7 +76,7 @@ done (reason: stop | length | toolUse, message)
 - 参数增量：每个 delta 尝试 `JSON.parse`，成功就更新 `partial` 里的 `arguments`；结束时仍不合法则 `arguments: {}` + `argumentsError`。
 - 有工具调用且 `finish_reason` 为 `stop` 时归一为 `toolUse`；没有 `finish_reason` 就结束的流按错误处理。
 - 中止：`AbortSignal` 传入 `fetch`，捕获 `AbortError` / 已 abort 状态 → `error` 事件（`stopReason: "aborted"`）。
-- 鉴权：`options.apiKey` → `config.apiKey` → `OPENAI_API_KEY`；没有 key 时不发 `Authorization`（兼容本地 Ollama 等）。
+- 鉴权：`options.apiKey` → `config.apiKey` → `OPENAI_API_KEY`；`apiKey` 为 `undefined` 或空字符串时不发 `Authorization`（兼容本地 LM Studio / Ollama）。
 
 `faux.ts`：按顺序消费 `FauxResponse[]`（或函数），逐块发标准事件；支持 `delayMs`（abort / steering 时序测试）、`chunkSize`、错误与 usage。
 
@@ -171,7 +177,9 @@ JSONL 文件结构：
 
 - `text`：把 `message_update` 里的 `text_delta` 直接写到 stdout，结束后补换行；出现错误时往 stderr 写 `Error: ...` 并返回退出码 1。
 - `json`：每个 `AgentEvent` 一行 JSON；`message_update` 会剥掉 cumulative `partial` 快照，只保留 `assistantMessageEvent`（对齐 PI JSON 模式减少体积的做法）。
-- `cli.ts`：手写参数解析（无依赖），支持 `-p` / `--json` / `--mode` / `--model` / `--base-url` / `--api-key` / `--cwd` / `--session` / `--help`；`--session` 时默认沿用会话 header 里的 `cwd`。
+- `cli.ts`：手写参数解析（无依赖），支持 `-p` / `--json` / `--mode` / `--model` / `--base-url` / `--api-key` / `--no-api-key` / `--list-models` / `--cwd` / `--session` / `--help`；`--session` 时默认沿用会话 header 里的 `cwd`。
+- `.env`（`src/env.ts`）：Bun 会自动加载当前目录的 `.env`；`loadEnvFiles()` 额外兜底项目根目录的 `.env` / `.env.local` 与当前目录 `.env.local`，且**从不覆盖已有 shell 环境变量**。模型优先级：`--model` > `KERN_MODEL` > `DEFAULT_MODEL` > `gpt-4o-mini`。
+- 本地模型：用 `--base-url http://127.0.0.1:1234/v1`（LM Studio）或 `http://127.0.0.1:11434/v1`（Ollama）指定端点，`--no-api-key` 传入空字符串 `''` 阻断 Provider 内部对 `OPENAI_API_KEY` 的兜底，避免把云端密钥发给本地服务。
 
 ## 5. 设计决策记录
 
@@ -208,8 +216,9 @@ JSONL 文件结构：
 
 ## 7. 后续演进方向
 
-1. **Compaction**：给 `SessionEntry` 加 `compaction { summary, firstKeptEntryId, tokensBefore }`，`buildMessages` 按 PI 规则截断旧消息；`Agent` 补 `transformContext` 实现自动压缩。
-2. **树形分支**：`SessionManager` 已支持 `setLeaf` / `getBranch`；补 fork / clone / branch_summary 与 CLI `--continue` / `--resume`。
-3. **Skills / prompt templates / extensions**：按 PI 的资源加载模型引入；extensions 挂在生命周期事件上，不进 agent loop。
-4. **TUI / 交互模式**：消费同一套 `AgentEvent` 做增量渲染。
-5. **第二 Provider**：Anthropic Messages 适配器验证 `AssistantMessageEvent` 抽象是否真的 provider-neutral。
+详细的插件化设计方案、包拆分建议与实施里程碑已经单独归档在 [docs/upgrade/](docs/upgrade/README.md)（核心原则：**内核不加插件注册表**，扩展通过 `ExtensionRunner` 组合现有 hooks 与订阅事件在外层实现）：
+
+1. [插件系统 Extensions](upgrade/plugin-system.md)：宿主在 `cli` 的 `src/extensions/`，聚合 `beforeToolCall` / `afterToolCall` / `transformContext`。
+2. [TUI 与交互模式](upgrade/tui.md)：新增 workspace 包 `@kern/tui`（`packages/tui`），`cli` 增加交互模式。
+3. [会话分支与 Compaction](upgrade/session-compaction.md)：扩展 `SessionEntry` 与上下文重建算法，用现有 `transformContext` / `state.messages` 注入压缩结果。
+4. [其它常用功能](upgrade/more-features.md)：`@kern/tools`（grep/glob）、MCP 插件、审批扩展、Skills 渐进加载、Anthropic 第二 Provider、RPC 模式等。
