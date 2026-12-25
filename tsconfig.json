@@ -10,10 +10,12 @@
 
     // Bundler mode
     "moduleResolution": "bundler",
+    "jsx": "react-jsx",
     "paths": {
       "@kern/ai": ["./packages/ai/src/index.ts"],
       "@kern/agent": ["./packages/agent/src/index.ts"],
-      "@kern/cli": ["./packages/cli/src/index.ts"]
+      "@kern/cli": ["./packages/cli/src/index.ts"],
+      "@kern/tui": ["./packages/tui/src/index.ts"]
     },
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
