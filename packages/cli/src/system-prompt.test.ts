@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBashTool } from './tools/bash.ts'
 import { createReadTool } from './tools/read.ts'
+import { createWriteTool } from './tools/write.ts'
 import { buildSystemPrompt, loadContextFiles } from './system-prompt.ts'
 
 const tempDirs: string[] = []
@@ -36,7 +37,7 @@ describe('buildSystemPrompt', () => {
   test('includes tool rules, tool list, cwd and project instructions', () => {
     const cwd = makeTempDir()
     writeFileSync(join(cwd, 'AGENTS.md'), 'Always run tests.', 'utf8')
-    const tools = [createReadTool(cwd), createBashTool(cwd)]
+    const tools = [createReadTool(cwd), createWriteTool(cwd), createBashTool(cwd)]
 
     const prompt = buildSystemPrompt({ cwd, tools })
 
