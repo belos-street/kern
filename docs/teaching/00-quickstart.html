@@ -86,6 +86,7 @@ bun run cli \
           <tr><td><code>--model &lt;id&gt;</code></td><td>指定模型名</td><td>临时换模型，不改配置文件</td></tr>
           <tr><td><code>DEFAULT_MODEL</code>（在 <code>.env</code>）</td><td>默认模型名</td><td>不传 <code>--model</code> 时用它（优先级：<code>--model</code> &gt; <code>KERN_MODEL</code> &gt; <code>DEFAULT_MODEL</code>）</td></tr>
           <tr><td><code>--no-api-key</code></td><td>不带 Authorization 请求头</td><td>连本地模型时防止把 <code>.env</code> 的云端密钥发出去</td></tr>
+          <tr><td><code>--thinking</code> / <code>--show-tools</code></td><td>文本模式显示思考过程 / 工具摘要</td><td>思考在终端显示为暗灰色，工具摘要写到 stderr，不用开 JSON 也能看过程</td></tr>
           <tr><td><code>--list-models</code></td><td>查询端点支持的模型列表</td><td>不知道模型名叫什么时先查一下</td></tr>
           <tr><td><code>--session &lt;文件路径&gt;</code></td><td>恢复之前的会话</td><td>接着上次的话继续聊</td></tr>
           <tr><td><code>--cwd &lt;目录&gt;</code></td><td>指定工作目录</td><td>让工具去读/改别的项目目录里的文件</td></tr>

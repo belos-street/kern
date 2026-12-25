@@ -175,9 +175,9 @@ JSONL 文件结构：
 
 ### 4.5 输出模式与 CLI（`src/print-mode.ts` + `src/cli.ts`）
 
-- `text`：把 `message_update` 里的 `text_delta` 直接写到 stdout，结束后补换行；出现错误时往 stderr 写 `Error: ...` 并返回退出码 1。
+- `text`：把 `message_update` 里的 `text_delta` 直接写到 stdout，结束后补换行；出现错误时往 stderr 写 `Error: ...` 并返回退出码 1。可选 `thinking: true`（`--thinking`）流式打印思考内容（TTY 下用 `\x1b[2m\x1b[90m` 暗色并在结束/转正文时恢复 `\x1b[0m`），可选 `showTools: true`（`--show-tools`）把工具开始参数摘要与结束耗时/成败写到 stderr。
 - `json`：每个 `AgentEvent` 一行 JSON；`message_update` 会剥掉 cumulative `partial` 快照，只保留 `assistantMessageEvent`（对齐 PI JSON 模式减少体积的做法）。
-- `cli.ts`：手写参数解析（无依赖），支持 `-p` / `--json` / `--mode` / `--model` / `--base-url` / `--api-key` / `--no-api-key` / `--list-models` / `--cwd` / `--session` / `--help`；`--session` 时默认沿用会话 header 里的 `cwd`。
+- `cli.ts`：手写参数解析（无依赖），支持 `-p` / `--json` / `--mode` / `--thinking` / `--show-tools` / `--model` / `--base-url` / `--api-key` / `--no-api-key` / `--list-models` / `--cwd` / `--session` / `--help`；显式 `--json` / `--mode` 优先于 `-p`（记录 `modeExplicit` 防止顺序覆盖）；`--session` 时默认沿用会话 header 里的 `cwd`；启动前校验工作目录存在且为目录，否则退出码 1 且不建会话文件。`bash.ts` 也会在 spawn 前校验 `cwd` 存在，避免 `posix_spawn` 返回误导性的 `'bash' ENOENT` 错误给模型。
 - `.env`（`src/env.ts`）：Bun 会自动加载当前目录的 `.env`；`loadEnvFiles()` 额外兜底项目根目录的 `.env` / `.env.local` 与当前目录 `.env.local`，且**从不覆盖已有 shell 环境变量**。模型优先级：`--model` > `KERN_MODEL` > `DEFAULT_MODEL` > `gpt-4o-mini`。
 - 本地模型：用 `--base-url http://127.0.0.1:1234/v1`（LM Studio）或 `http://127.0.0.1:11434/v1`（Ollama）指定端点，`--no-api-key` 传入空字符串 `''` 阻断 Provider 内部对 `OPENAI_API_KEY` 的兜底，避免把云端密钥发给本地服务。
 

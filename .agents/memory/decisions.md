@@ -58,3 +58,9 @@
 - **结论**：JSONL session 第一行为 `{"type":"session","version":1,...}` header，后续为 `message` entry；恢复时以最后一条 entry 为叶节点。`error`/`aborted` 的助手消息不写入会话文件。
 - **理由**：字段与 PI 的树形协议对齐，后续加 fork / compaction 无需迁移格式；跳过失败响应避免恢复后污染模型上下文。
 - **日期**：2026-12-25
+
+## D10 · TUI 技术选型采用 React Ink，依赖隔离在 `@kern/tui`，布局与状态栏借鉴 PI
+
+- **结论**：放弃原先「自研 ANSI 行重绘」作为首选方案，改为使用 `ink` + `react`（依赖只放在新 workspace 包 `packages/tui` `@kern/tui` 中，`ai` / `agent` 继续保持 0 运行时依赖）；界面布局借鉴 PI 的 `Editor` / `Loader` / `Footer` 分工（含双行状态栏、`setStatus` 扩展状态文本机制、`/plugins` 面板、思考块生成时展开与完成后折叠），不照搬 `pi-tui` 差分渲染层。动工顺序建议：先做 Bun + Ink 兼容性 spike，并先搭最小 `ExtensionRunner` 数据源骨架，再上 Ink TUI 骨架。
+- **理由**：项目核心学习目标是 Agent 架构而非终端渲染算法，Ink 有生产级成熟生态（Claude Code、Gemini CLI 均使用）；依赖隔离避免把 React 带进内核；把最小扩展运行时排在 TUI 同批或紧前，可保证「已加载插件」状态栏有真实数据源。
+- **日期**：2026-12-25

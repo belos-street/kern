@@ -2,7 +2,7 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：v0.2 最小闭环已实现（87 条测试，支持 `.env` 与本地 OpenAI-compatible 模型）。旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`。
+> 状态：v0.2 最小闭环已实现（95 条测试，支持 `.env`、本地模型与思考流输出）。旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 📖 新手入门教程：[docs/teaching/index.html](docs/teaching/index.html)（浏览器直接打开的离线 HTML） · 🚀 升级路线：[docs/upgrade/README.md](docs/upgrade/README.md) · 🤖 AI 协作入口：[AGENTS.md](AGENTS.md)
 
@@ -89,13 +89,15 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 | 选项 | 说明 |
 | --- | --- |
 | `-p`, `--print` | 文本模式（默认） |
-| `--json` / `--mode <text\|json>` | 输出模式 |
+| `--json` / `--mode <text\|json>` | 输出模式（显式 `--json` / `--mode` 优先于 `-p`，不会互相覆盖回 text） |
+| `--thinking` | text 模式下流式打印思考过程（TTY 灰色显示，非 TTY 用 `▸ 思考过程` 前缀） |
+| `--show-tools` | text 模式下把工具调用与耗时摘要写到 stderr（stdout 保持纯回答文本） |
 | `--model <id>` | 模型 id，默认 `$KERN_MODEL` → `$DEFAULT_MODEL` → `gpt-4o-mini` |
 | `--base-url <url>` | OpenAI-compatible 端点，默认 `$KERN_BASE_URL` / `$OPENAI_BASE_URL` |
 | `--api-key <key>` | API Key，默认 `$KERN_API_KEY` / `$OPENAI_API_KEY` |
 | `--no-api-key` | 强制不发送 `Authorization` 请求头（本地模型推荐开启） |
 | `--list-models` | 请求 `GET {base-url}/models` 打印模型 id 后退出（不创建会话文件） |
-| `--cwd <dir>` | 工作目录，默认当前目录；`--session` 时默认用会话记录的 cwd |
+| `--cwd <dir>` | 工作目录，默认当前目录；启动前校验目录必须存在（不存在直接报错退出，不建会话文件） |
 | `--session <file>` | 打开已有会话 JSONL 并恢复上下文 |
 | `-h`, `--help` | 帮助（含使用示例） |
 
@@ -148,7 +150,7 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 
 ```bash
 bun run check        # typecheck + lint + test
-bun test packages    # 87 条测试
+bun test packages    # 95 条测试
 bun run typecheck
 bun run lint
 bun run format
@@ -181,7 +183,7 @@ kern/
 完整插件化方案、优先级与包拆分原则见 [docs/upgrade/README.md](docs/upgrade/README.md)。概要：
 
 - **M4**：`--continue` 会话恢复、插件系统 `ExtensionRunner`（宿主在 `cli`，内核 0 改动）+ 审批 / `.env` 保护扩展、`@kern/tools` 可选工具包与 Skills 渐进加载
-- **M5**：新包 `@kern/tui` 极简 TUI 与交互模式（steering / Esc 中断）、compaction 压缩与会话树分支
+- **M5**：新包 `@kern/tui` 基于 **React Ink** 的 TUI（依赖隔离在该包，借鉴 PI 布局与双行状态栏：插件状态、token 与缓存命中率、上下文占比）与交互模式、compaction 压缩与会话树分支
 - **M6**：MCP 客户端插件、Anthropic Messages 第二 Provider（验证 `Models` 与事件协议中立性）
 - **M7**：RPC 模式与更完整的 SDK 导出、system prompt 写入 transcript
 
