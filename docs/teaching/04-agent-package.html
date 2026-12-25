@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHAPTER 04 · 读懂 @kern/agent</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="teaching.js" defer></script>
+</head>
+<body class="single-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">kern</span>
+      <span>Kern 第一版 · 小白源码精读课</span>
+      <button class="btn-small menu-toggle" id="menuToggle" aria-label="打开目录">目录</button>
+    </div>
+    <div class="top-actions">
+      <span class="hint" id="progressLabel">导览页</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="side-title">学习目录（独立分页）</p>
+      <ul class="nav-list" id="navList"></ul>
+      <div class="side-links">
+        <div>📘 深入资料：</div>
+        <div><a href="../architecture.md">docs/architecture.md</a></div>
+        <div><a href="../upgrade/README.md">docs/upgrade/README.md</a></div>
+        <div style="margin-top:10px; font-size:12px; color:var(--muted);">💡 改样式只改 style.css；改某一章只改对应的 .html 文件。</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="chapter active" id="ch-4">
+<div class="chapter-eyebrow">CHAPTER 04 · 源码第二站</div>
+        <h1>第 4 章 · 读懂 <span style="color:#16a34a">@kern/agent</span>：循环是怎么转起来的</h1>
+        <div class="goal-card">
+          <div class="meta">阅读约 30 分钟 · 难度 ★★★☆☆ · 对应包 <code>packages/agent</code></div>
+          <strong>学完这章你能做到：</strong>
+          <ul style="margin:4px 0 0;">
+            <li>明白为什么有 <code>AgentMessage</code> 和 <code>Message</code> 两个词，以及 <code>AgentTool</code> 比 <code>Tool</code> 多了什么</li>
+            <li>画出一次带工具的 run 的事件时间线（每个 <code>AgentEvent</code> 都在哪一步发出）</li>
+            <li>看懂并行工具执行为什么“事件按完成先后发，结果消息按原顺序写”</li>
+            <li>讲清 steer、followUp、abort 分别干什么</li>
+          </ul>
+        </div>
+
+        <h2>4.1 读 types.ts：从“说明书”到“能干活的工具”</h2>
+        <p>第 3 章说过：<code>@kern/ai</code> 里的 <code>Tool</code> 只有 <code>name / description / parameters</code>，是给模型看的<strong>工具说明书</strong>。到了 <code>packages/agent/src/types.ts</code>，你定义的是 <code>AgentTool</code>，它多了两样东西：</p>
+        <ul>
+          <li><code>label</code>：给人看的显示名（比如 <code>"Read"</code>、<code>"加法器"</code>）。</li>
+          <li><code>execute(toolCallId, params, signal, onUpdate)</code>：<strong>真正干活的函数</strong>！参数约定非常讲究，我们挨个看：
+            <ul>
+              <li><code>params</code>：已经通过 JSON Schema 校验过的参数（所以工具里不用反复检查“path 是不是 string”）。</li>
+              <li><code>signal</code>：取消信号（<code>AbortSignal</code>）。比如 bash 工具在跑一个 10 分钟的命令，用户按了中断，Kern 就是通过这个 signal 把子进程杀掉的。</li>
+              <li><code>onUpdate</code>：可选回调。工具如果跑得很慢（比如下载文件），可以中途调用 <code>onUpdate({ content: [...], details: ... })</code> 汇报进度，Kern 会把它变成 <code>tool_execution_update</code> 事件发出去。</li>
+            </ul>
+          </li>
+        </ul>
+        <p>返回值是 <code>AgentToolResult</code>，设计成了两块：</p>
+        <ul>
+          <li><code>content</code>（<code>TextContent[]</code>）：<strong>给模型看的</strong>，会作为 <code>toolResult</code> 消息回填进上下文。</li>
+          <li><code>details</code>：<strong>给程序 / UI 看的</strong>（比如文件路径、退出码、统计数字），方便界面展示好看的结构，但不用塞进模型上下文里浪费 token。</li>
+          <li><code>isError?</code>、<code>terminate?</code>：告诉循环“这次失败了”（让模型看到错误信息去改正）或“干完这批活儿直接收工吧”。</li>
+        </ul>
+
+        <p>还有一个细节：<code>AgentMessage</code> 是什么？</p>
+        <div class="code-wrap"><div class="code-head"><span>packages/agent/src/types.ts · 核心概念</span><button class="copy-btn">复制</button></div><pre><code data-lang="ts">// 允许应用用 TypeScript「声明合并」往这里塞自己的消息类型（比如 UI 弹窗通知）
+export interface CustomAgentMessages {}
+
+// AgentMessage = 模型认识的消息 + 应用自定义的消息
+export type AgentMessage = Message | CustomAgentMessages[keyof CustomAgentMessages]</code></pre></div>
+        <p><strong>为什么要有这层区分？</strong>想象你想在对话界面里显示一条“已保存草稿”的小灰条提示。这条提示你应该存在自己的 <code>state.messages</code> 里方便界面渲染，但<strong>绝对不能发给大模型</strong>（发给模型模型会懵：“已保存草稿是啥指令？”）。所以我们保留完整的 <code>AgentMessage[]</code> 在内部，每次真正调模型前用 <code>convertToLlm</code> 过滤一遍！</p>
+
+        <h2>4.2 主循环 runLoop：20 分钟吃透核心骨架</h2>
+        <p>打开 <code>packages/agent/src/agent-loop.ts</code>。它有近 700 行，但<strong>真正的主流程只有 runLoop 一个函数（大约 100 行）</strong>，其它函数都是在帮它处理工具执行细节。你在编辑器里 Ctrl+F 搜 <code>async function runLoop</code> 跳到那里，对照下面这段精简骨架读：</p>
+
+        <div class="code-wrap"><div class="code-head"><span>runLoop 核心骨架（精简教学版，非逐字复制）</span><button class="copy-btn">复制</button></div><pre><code data-lang="ts">while (true) {                          // 外层循环：处理「后续消息 followUp」
+  let hasMoreToolCalls = true
+  while (hasMoreToolCalls || pendingMessages.length > 0) { // 内层循环：处理「工具调用 / 插话 steering」
+    if (!turnStarted) await emit({ type: 'turn_start' })   // 新一轮开始
+    turnStarted = true
+
+    // 1. 把上一轮攒下的引导消息（steer）塞进上下文
+    for (const message of pendingMessages) {
+      await emit({ type: 'message_start', message })
+      await emit({ type: 'message_end', message })
+      currentContext.messages.push(message)
+      newMessages.push(message)
+    }
+    pendingMessages = []
+
+    // 2. 流式调用模型，拿到这一条助手消息（内部会发 message_start/update/end）
+    const message = await streamAssistantResponse(currentContext, config, signal, emit, streamFn)
+    newMessages.push(message)
+
+    // 3. 模型报错了或被用户取消了：不再跑工具，直接发 turn_end + agent_end 收工
+    if (message.stopReason === 'error' || message.stopReason === 'aborted') {
+      await emit({ type: 'turn_end', message, toolResults: [] })
+      await emit({ type: 'agent_end', messages: newMessages })
+      return
+    }
+
+    // 4. 找出这条回复里的 toolCall 块，执行它们，把结果放进 messages
+    const toolCalls = message.content.filter((c) => c.type === 'toolCall')
+    const toolResults = []
+    hasMoreToolCalls = false
+    if (toolCalls.length > 0) {
+      const batch = message.stopReason === 'length'
+        ? await failToolCallsFromTruncatedMessage(toolCalls, emit) // 被 token 截断保护
+        : await executeToolCalls(currentContext, message, config, signal, emit)
+      toolResults.push(...batch.messages)
+      hasMoreToolCalls = !batch.terminate
+      for (const result of toolResults) {
+        currentContext.messages.push(result)
+        newMessages.push(result)
+      }
+    }
+
+    // 5. 本回合结束！看看用户有没有排队插话（steer）
+    await emit({ type: 'turn_end', message, toolResults })
+    pendingMessages = (await config.getSteeringMessages?.()) || []
+    turnStarted = false
+  }
+
+  // 内层循环走完说明：模型不要工具了、也没人插话了。看看有没有「后续消息 followUp」
+  const followUpMessages = (await config.getFollowUpMessages?.()) || []
+  if (followUpMessages.length > 0) {
+    pendingMessages = followUpMessages
+    continue   // 回到外层循环，再跑一轮！
+  }
+  break        // 彻底没事干了，跳出
+}
+await emit({ type: 'agent_end', messages: newMessages })</code></pre></div>
+
+        <div class="callout analogy">
+          <div class="callout-title">💡 steer（插话）vs followUp（排队追加）：用去餐馆吃饭理解</div>
+          <ul style="margin:6px 0 0;">
+            <li><strong>steer（中途引导）</strong> = 厨师正在炒菜，你突然喊一句：“别放辣！”厨师<strong>把手上这道菜炒完</strong>（当前 turn 的工具都跑完），下一锅马上按你的新要求来。也就是：不跳过当前已经发出的工具调用，但在下一次调模型前插入你的新指令。</li>
+            <li><strong>followUp（后续追加）</strong> = 厨师已经全部做完了准备下班，你追上去说：“哦对了，再帮我打包一份米饭。”只有<strong>原本的任务已经彻底结束</strong>时它才会被执行。</li>
+          </ul>
+        </div>
+
+        <h2>4.3 看懂 streamAssistantResponse：消息是怎么进 state.messages 的</h2>
+        <p>在 <code>streamAssistantResponse</code>（Ctrl+F 搜函数名）里，顺序是这样的：</p>
+        <ol>
+          <li><code>config.transformContext(messages)</code>：让外层对上下文做一次加工（比如裁剪太长的历史）。</li>
+          <li><code>config.convertToLlm(messages)</code>：把 <code>AgentMessage[]</code> 变成模型能吃的 <code>Message[]</code>（默认过滤掉非模型角色）。</li>
+          <li>调 <code>streamFn(model, llmContext, { signal, apiKey })</code> 拿到模型事件流。</li>
+          <li><code>for await (const event of response)</code>：
+            <ul>
+              <li>收到 <code>start</code>：把这条部分消息放进 <code>context.messages</code>，发 <code>message_start</code>。</li>
+              <li>收到各种 delta / start / end 增量：用 <code>event.partial</code> 更新 <code>context.messages</code> 里最后这条，发 <code>message_update</code>。</li>
+              <li>收到 <code>done</code> 或 <code>error</code>：把 <code>context.messages</code> 最后一条替换成最终完整消息，发 <code>message_end</code> 并 return。</li>
+            </ul>
+          </li>
+        </ol>
+
+        <div class="callout warn">
+          <div class="callout-title">⚠️ 新手高频疑问：为什么 state.messages 在 message_end 才 push，前面流式内容去哪了？</div>
+          <p>看 <code>agent.ts</code> 里的 <code>processEvents</code> 方法（第 6 个要读的函数）：
+          <code>message_start</code> 和 <code>message_update</code> 时，代码只更新了 <code>this._state.streamingMessage</code>（临时暂存区），<strong>直到 <code>message_end</code> 才真正 <code>this._state.messages.push(event.message)</code></strong>。</p>
+          <p>为什么不边流边 push？因为 <code>state.messages</code> 是“<strong>已完成的对话记录</strong>”。如果流了一半网络断了，已完成的记录里不该混进半句残废的消息（你可以通过 <code>streamingMessage</code> 单独看正在生成的那条）。同时外层 <code>AgentSession</code> 也只监听 <code>message_end</code> 把消息写进 JSONL 文件，保证账本里每条都是完整的。</p>
+        </div>
+
+        <h2>4.4 并行工具执行：一个最容易写错的地方</h2>
+        <p>模型在一条回复里可能会同时要求干两件事：比如“查北京天气”和“查杭州天气”。模型一次发两个 toolCall 是常态（我们在本地 Qwen 和 DeepSeek 上都实测到了它会一次发两个）。</p>
+        <p>假设工具 A 要跑 30ms，工具 B 只要 1ms：</p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 780 260" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="并行工具执行与顺序保证">
+            <g font-family="-apple-system, 'PingFang SC', sans-serif">
+              <text x="20" y="26" font-size="13" font-weight="700" fill="#334155">模型要求的源顺序：工具 A → 工具 B</text>
+
+              <!-- lanes -->
+              <line x1="80" y1="55" x2="80" y2="170" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+              <line x1="150" y1="55" x2="150" y2="170" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+              <line x1="250" y1="55" x2="250" y2="170" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+              <line x1="400" y1="55" x2="400" y2="170" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+              <line x1="550" y1="55" x2="550" y2="170" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+              <text x="80" y="48" text-anchor="middle" font-size="11" fill="#64748b">t=0</text>
+              <text x="150" y="48" text-anchor="middle" font-size="11" fill="#64748b">A 发 start</text>
+              <text x="250" y="48" text-anchor="middle" font-size="11" fill="#64748b">B 发 start</text>
+              <text x="400" y="48" text-anchor="middle" font-size="11" fill="#64748b">B 完成 (1ms)</text>
+              <text x="550" y="48" text-anchor="middle" font-size="11" fill="#64748b">A 完成 (30ms)</text>
+
+              <text x="12" y="84" font-size="13" font-weight="700" fill="#334155">工具 A</text>
+              <rect x="150" y="68" width="400" height="24" rx="4" fill="#dcfce7" stroke="#16a34a"/>
+              <text x="350" y="85" text-anchor="middle" font-size="11" fill="#166534">执行 A（慢，30ms）</text>
+
+              <text x="12" y="124" font-size="13" font-weight="700" fill="#334155">工具 B</text>
+              <rect x="250" y="108" width="150" height="24" rx="4" fill="#dcfce7" stroke="#16a34a"/>
+              <text x="325" y="125" text-anchor="middle" font-size="11" fill="#166534">执行 B（快，1ms）</text>
+
+              <rect x="20" y="186" width="740" height="58" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+              <text x="34" y="209" font-size="12" font-weight="700" fill="#b91c1c">tool_execution_end 事件：先发 B 完成，再发 A 完成（谁干完谁先播报，界面更新快！）</text>
+              <text x="34" y="231" font-size="12" font-weight="700" fill="#1d4ed8">但 toolResult 消息写入上下文顺序：仍是 A 在前、B 在后（严格对齐模型发 toolCall 的原顺序！）</text>
+            </g>
+          </svg>
+        </div>
+
+        <p>为什么结果消息必须按源顺序？因为有些模型接口严格检查“返回给你的 tool 消息顺序/配对关系”，而且按原顺序回放可预期、可复现。所以代码里先用 <code>Promise.all</code> 把并发的任务全部收齐（按数组原顺序收集），再按顺序循环发 <code>message_start</code> / <code>message_end</code>。你可以在 <code>executeToolCallsParallel</code> 函数里亲眼看到这段逻辑。</p>
+
+        <h2>4.5 四个贴心保护机制（读代码时看到它们别慌）</h2>
+        <ul>
+          <li><strong><code>length</code> 截断保护</strong>：如果模型输出因为达到 token 上限被强行掐断（<code>stopReason === 'length'</code>），它生成的工具参数 JSON 可能只写了一半。此时千万不要执行可能残缺的工具（比如写文件写一半参数）！Kern 会把这批工具全部判为失败，回填“参数可能被截断，请重发完整参数”，让模型自己重新发。</li>
+          <li><strong><code>beforeToolCall</code> 拦截</strong>：工具参数校验通过后、真正执行前调用。返回 <code>{ block: true, reason: '危险命令' }</code> 就不执行，回填错误结果。未来做审批插件就是靠它。</li>
+          <li><strong><code>afterToolCall</code> 修改</strong>：工具执行完、结果落盘前调用。可以改写 <code>content</code>、<code>isError</code> 等字段（比如把工具返回里的密码抹掉）。</li>
+          <li><strong>异常兜底</strong>：工具 <code>execute</code> 里抛异常（比如文件不存在 ENOENT），不会把整个 Agent 搞崩，而是被 <code>executePreparedToolCall</code> 的 try/catch 抓住，变成一条 <code>isError: true</code> 的工具结果喂回给模型，让模型自己想办法（比如换个正确路径重试）。</li>
+        </ul>
+
+        <h2>4.6 动手跑示例 02（纯离线，看事件热闹）</h2>
+        <div class="code-wrap"><div class="code-head"><span>终端</span><button class="copy-btn">复制</button></div><pre><code data-lang="bash">bun run docs/teaching/examples/02-agent-loop.ts</code></pre></div>
+        <p>仔细对照输出：是不是出现了两次 <code>turn_start</code>，最后 <code>state.messages</code> 正好有 4 条（<code>user</code> → <code>assistant</code>(带 toolCall) → <code>toolResult</code>(42) → <code>assistant</code>(最终回答)）？完全对上第 1 章画的循环图！</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

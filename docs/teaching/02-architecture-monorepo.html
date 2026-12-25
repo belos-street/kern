@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHAPTER 02 · 三层架构与 Monorepo</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="teaching.js" defer></script>
+</head>
+<body class="single-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">kern</span>
+      <span>Kern 第一版 · 小白源码精读课</span>
+      <button class="btn-small menu-toggle" id="menuToggle" aria-label="打开目录">目录</button>
+    </div>
+    <div class="top-actions">
+      <span class="hint" id="progressLabel">导览页</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="side-title">学习目录（独立分页）</p>
+      <ul class="nav-list" id="navList"></ul>
+      <div class="side-links">
+        <div>📘 深入资料：</div>
+        <div><a href="../architecture.md">docs/architecture.md</a></div>
+        <div><a href="../upgrade/README.md">docs/upgrade/README.md</a></div>
+        <div style="margin-top:10px; font-size:12px; color:var(--muted);">💡 改样式只改 style.css；改某一章只改对应的 .html 文件。</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="chapter active" id="ch-2">
+<div class="chapter-eyebrow">CHAPTER 02 · 看全局地图</div>
+        <h1>第 2 章 · 三层架构与 Monorepo</h1>
+        <div class="goal-card">
+          <div class="meta">阅读约 10 分钟 · 难度 ★★☆☆☆</div>
+          <strong>学完这章你能做到：</strong>
+          <ul style="margin:4px 0 0;">
+            <li>一句话说清 <code>@kern/ai</code>、<code>@kern/agent</code>、<code>@kern/cli</code> 各自管什么、不管什么的</li>
+            <li>知道项目已经用了 monorepo（Bun workspaces），以及 monorepo 解决什么问题</li>
+            <li>拿到一份“按什么顺序读源码最省力”的阅读清单</li>
+          </ul>
+        </div>
+
+        <h2>2.1 三层像一家餐厅：后厨供货、厨师做菜、门店接客</h2>
+        <div class="callout analogy">
+          <div class="callout-title">🍜 餐厅比喻</div>
+          <ul style="margin:4px 0 0;">
+            <li><strong><code>@kern/ai</code>（食材采购与供应商对接）</strong>：只跟外面的“菜市场”（OpenAI / DeepSeek / LM Studio）打交道，把各家送来的菜（各家不同的 SSE 格式）统一切成标准食材块（<code>AssistantMessageEvent</code>）。它<strong>完全不知道</strong>今天顾客点的是什么套餐。</li>
+            <li><strong><code>@kern/agent</code>（厨师做菜流程）</strong>：只管按菜谱循环——下锅（调模型）→ 看要不要加料（要不要调工具）→ 加完料接着炒（下一轮模型）→ 出锅。它<strong>不关心</strong>菜是端到店里吃还是打包带走，也不管客人的点菜单存哪。</li>
+            <li><strong><code>@kern/cli</code>（门店经理）</strong>：负责把整套店开起来——给你菜单（system prompt 和工具清单）、记账本（<code>SessionManager</code> 写 JSONL 文件）、上菜到桌边（print / JSON 输出）。</li>
+          </ul>
+        </div>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 780 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三层包依赖结构">
+            <defs>
+              <marker id="arrDep" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+                <path d="M1 1 L7 4 L1 7 Z" fill="#334155"/>
+              </marker>
+            </defs>
+            <g font-family="-apple-system, 'PingFang SC', sans-serif">
+              <rect x="60" y="14" width="660" height="88" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
+              <text x="80" y="44" font-size="16" font-weight="700" fill="#1d4ed8">packages/cli  →  @kern/cli（harness 产品层）</text>
+              <text x="80" y="72" font-size="13" fill="#334155">AgentSession · SessionManager · 4 个工具 · system prompt · print/json · .env 配置</text>
+
+              <path d="M390 104 V138" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#arrDep)"/>
+              <text x="405" y="126" font-size="12" fill="#475569">import 依赖（只能用下层的能力）</text>
+
+              <rect x="60" y="142" width="660" height="88" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+              <text x="80" y="172" font-size="16" font-weight="700" fill="#15803d">packages/agent  →  @kern/agent（Agent 内核层）</text>
+              <text x="80" y="200" font-size="13" fill="#334155">Agent 状态机 · agentLoop · AgentEvent · steer/followUp 队列 · 工具调度</text>
+
+              <path d="M390 232 V266" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#arrDep)"/>
+              <text x="405" y="254" font-size="12" fill="#475569">import 依赖</text>
+
+              <rect x="60" y="270" width="660" height="76" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+              <text x="80" y="300" font-size="16" font-weight="700" fill="#b45309">packages/ai  →  @kern/ai（LLM 边界层）</text>
+              <text x="80" y="326" font-size="13" fill="#334155">Message/Tool/Model · AssistantMessageEvent · EventStream · Provider 适配</text>
+            </g>
+          </svg>
+        </div>
+
+        <h2>2.2 为什么必须规定“只能往下依赖”？</h2>
+        <p>规定依赖方向只有 <code>cli → agent → ai</code>，相当于立下一条铁律：<strong>下层永远不许知道上层的存在</strong>。</p>
+        <ul>
+          <li>如果 <code>agentLoop</code> 里直接写了 <code>console.log("正在读文件...")</code>（引用了 CLI 层的输出方式），那明天你想做一个网页版界面（不显示终端文字，而是显示气泡）时，就得去改内核循环！</li>
+          <li>正确的做法：<code>agent</code> 只喊一声 <code>emit({ type: 'tool_execution_start', ... })</code>。终端 CLI 听到后打印成文字，未来的 TUI 听到后画成卡片，网页版听到后变成气泡——<strong>内核一行都不用改</strong>。</li>
+        </ul>
+        <p>这也是我们后续做 TUI、插件系统“不污染内核”的全部秘密（详见仓库的 <code>docs/upgrade/</code>）。</p>
+
+        <h2>2.3 你问的 Monorepo：用了吗？专用组件怎么用？</h2>
+        <p><strong>已经用上了。</strong>看根目录 <code>package.json</code> 里有一行：</p>
+        <div class="code-wrap"><div class="code-head"><span>package.json（节选）</span><button class="copy-btn">复制</button></div><pre><code data-lang="json">{
+  "workspaces": ["packages/*"]
+}</code></pre></div>
+        <p><strong>Monorepo（单仓库多包）</strong> 就是“一个大仓库里装了好几个独立的小 npm 包”。每个包有自己的 <code>package.json</code>（例如 <code>packages/ai/package.json</code> 名字叫 <code>@kern/ai</code>），包之间用 <code>"workspace:*"</code> 声明依赖。运行 <code>bun install</code> 后，Bun 会自动在包的 <code>node_modules</code> 里建立软链接指向兄弟包，所以你改 <code>@kern/ai</code> 的源码，<code>@kern/agent</code> 立刻用到最新版，不需要先打包（build）。</p>
+        <p>后续专用组件非常适合拆成新的 workspace 包（PI 官方就是这么干的）：</p>
+        <ul>
+          <li><code>packages/tui</code>（<code>@kern/tui</code>）：放终端渲染、按键处理、界面组件。<code>cli</code> 依赖它来做交互模式，<code>agent</code> 完全不用知道它存在。</li>
+          <li><code>packages/tools</code>（<code>@kern/tools</code>）：放扩展工具（grep、glob、git、web 搜索）。默认 CLI 只带 4 个核心工具，扩展工具按需加。</li>
+          <li>插件类包（如 MCP 客户端、Git 快照扩展、审批扩展）：也能独立成包，或者先放在 <code>cli</code> 的 <code>extensions/</code> 目录里。</li>
+        </ul>
+
+        <h2>2.4 源码阅读清单（按这个顺序读最省力）</h2>
+        <p>不要一上来从 <code>openai-compatible.ts</code> 的第 1 行硬啃到 523 行！先看小文件建立词汇表，再看主流程骨架：</p>
+        <table>
+          <tr><th>顺序</th><th>文件（可在编辑器里 Ctrl/Cmd+P 搜文件名）</th><th>行数</th><th>重点搜这几个函数 / 类型读</th></tr>
+          <tr><td>1</td><td><code>packages/ai/src/types.ts</code></td><td>125</td><td><code>Message</code>、<code>Tool</code>、<code>AssistantMessageEvent</code></td></tr>
+          <tr><td>2</td><td><code>packages/ai/src/event-stream.ts</code></td><td>131</td><td><code>EventStream</code>（整个类读完）</td></tr>
+          <tr><td>3</td><td><code>packages/ai/src/models.ts</code></td><td>64</td><td><code>Models.stream</code></td></tr>
+          <tr><td>4</td><td><code>packages/agent/src/types.ts</code></td><td>192</td><td><code>AgentTool</code>、<code>AgentEvent</code>、<code>AgentLoopConfig</code></td></tr>
+          <tr><td>5</td><td><code>packages/agent/src/agent-loop.ts</code></td><td>698</td><td><strong>只先读</strong> <code>runAgentLoop</code> 和 <code>runLoop</code>（约前 240 行里的主流程），工具并行细节回头再读</td></tr>
+          <tr><td>6</td><td><code>packages/agent/src/agent.ts</code></td><td>431</td><td><code>prompt</code>、<code>steer</code>、<code>processEvents</code></td></tr>
+          <tr><td>7</td><td><code>packages/cli/src/agent-session.ts</code></td><td>124</td><td>构造函数与 <code>persistMessage</code></td></tr>
+          <tr><td>8</td><td><code>packages/cli/src/session-manager.ts</code></td><td>221</td><td><code>appendMessage</code>、<code>getBranch</code>、<code>buildMessages</code></td></tr>
+          <tr><td>9</td><td><code>packages/ai/src/providers/openai-compatible.ts</code></td><td>523</td><td>最后读：<code>convertMessages</code>、<code>streamOpenAICompletions</code> 里的 <code>handleChunk</code></td></tr>
+        </table>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHAPTER 06 · 动手做 4 个实验</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="teaching.js" defer></script>
+</head>
+<body class="single-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">kern</span>
+      <span>Kern 第一版 · 小白源码精读课</span>
+      <button class="btn-small menu-toggle" id="menuToggle" aria-label="打开目录">目录</button>
+    </div>
+    <div class="top-actions">
+      <span class="hint" id="progressLabel">导览页</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="side-title">学习目录（独立分页）</p>
+      <ul class="nav-list" id="navList"></ul>
+      <div class="side-links">
+        <div>📘 深入资料：</div>
+        <div><a href="../architecture.md">docs/architecture.md</a></div>
+        <div><a href="../upgrade/README.md">docs/upgrade/README.md</a></div>
+        <div style="margin-top:10px; font-size:12px; color:var(--muted);">💡 改样式只改 style.css；改某一章只改对应的 .html 文件。</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="chapter active" id="ch-6">
+<div class="chapter-eyebrow">CHAPTER 06 · 动手才能长在身上</div>
+        <h1>第 6 章 · 4 个递进小实验（含参考答案）</h1>
+        <div class="goal-card">
+          <div class="meta">动手约 40 分钟 · 强烈建议先自己写再点开答案</div>
+          <strong>怎么练效果最好：</strong>
+          <p style="margin:4px 0 0;">把参考代码复制到 <code>docs/teaching/examples/</code> 下新建一个 <code>my-test.ts</code> 文件里改着玩，完全不会影响正式源码。</p>
+        </div>
+
+        <div class="exercise">
+          <h3>实验 1：观察流式事件粒度（热身，5 分钟）</h3>
+          <div class="ex-row"><span class="ex-label">要求</span>修改 <code>docs/teaching/examples/01-event-stream.ts</code> 里的 <code>chunkSize</code>（比如改成 1 和 20），运行后数一数两种情况下分别打印了多少次 <code>text_delta</code>。</div>
+          <div class="ex-row"><span class="ex-label">提示</span>“你好，我是 Kern！”这串字符长度和 chunkSize 决定切几块；注意空格也是一个字符。</div>
+          <div class="ex-row"><span class="ex-label">预期效果</span>你能亲眼验证：<code>chunkSize</code> 越小，<code>text_delta</code> 事件越多，但最终 <code>stream.result()</code> 拿到的完整消息一字不差。从而理解：<strong>delta 切多碎只是流式表现，不影响最终结果</strong>。</div>
+        </div>
+
+        <div class="exercise">
+          <h3>实验 2：注册你自己的工具并走通循环（核心必做，15 分钟）</h3>
+          <div class="ex-row"><span class="ex-label">要求</span>不用真模型，用 faux 写一个脚本：注册一个名为 <code>multiply</code> 的乘法工具（参数 <code>x</code>、<code>y</code> 都是 number），让 faux 第 1 轮请求 <code>multiply(6, 7)</code>，第 2 轮给出文字回答。运行后确认工具真的被执行了、模型上下文里出现了 42。</div>
+          <div class="ex-row"><span class="ex-label">提示</span>复制示例 02，把工具 <code>name</code> 和 <code>parameters.properties</code> 改掉，<code>execute</code> 里返回 <code>params.x * params.y</code>。记住用 faux 时参数名要和工具调用里的 arguments 对上。</div>
+          <div class="ex-row"><span class="ex-label">预期效果</span><code>tool_execution_end</code> 打印 <code>isError=false</code>；最终 <code>agent.state.messages</code> 的 <code>toolResult</code> 那条消息内容里有 <code>"42"</code>。</div>
+          <details>
+            <summary>点我看参考答案</summary>
+            <div class="code-wrap"><div class="code-head"><span>my-multiply.ts</span><button class="copy-btn">复制</button></div><pre><code data-lang="ts">import { fauxModel, fauxProvider } from '../../../packages/ai/src/index.ts'
+import { Agent, type AgentTool } from '../../../packages/agent/src/index.ts'
+
+const multiplyTool: AgentTool&lt;{ x: number; y: number }&gt; = {
+  name: 'multiply',
+  label: '乘法器',
+  description: '计算两个数相乘',
+  parameters: {
+    type: 'object',
+    properties: { x: { type: 'number' }, y: { type: 'number' } },
+    required: ['x', 'y']
+  },
+  async execute(_id, params) {
+    const result = params.x * params.y
+    return { content: [{ type: 'text', text: String(result) }], details: { result } }
+  }
+}
+
+const provider = fauxProvider({
+  responses: [
+    { content: [{ type: 'toolCall', id: 'c1', name: 'multiply', arguments: { x: 6, y: 7 } }] },
+    { content: [{ type: 'text', text: '6 乘以 7 等于 42。' }] }
+  ]
+})
+
+const agent = new Agent({
+  initialState: { model: fauxModel(), tools: [multiplyTool], systemPrompt: '用工具算乘法' },
+  streamFn: (m, c, o) => provider.stream(m, c, o)
+})
+
+await agent.prompt('6*7 是多少？')
+const toolResult = agent.state.messages.find((m) =&gt; m.role === 'toolResult')
+console.log('工具回填内容：', toolResult)</code></pre></div>
+          </details>
+        </div>
+
+        <div class="exercise">
+          <h3>实验 3：当一回“保安”——用钩子拦截危险工具（15 分钟）</h3>
+          <div class="ex-row"><span class="ex-label">要求</span>写一个 <code>bash</code> 危险命令拦截脚本：给 <code>Agent</code> 加上 <code>beforeToolCall</code>，只要 <code>toolCall.name === 'bash'</code> 且命令字符串里包含 <code>rm -rf</code>，就拦截不执行并给出原因。用 faux 验证：<code>bash</code> 工具函数一次都没有被调用，模型收到了 <code>isError: true</code> 的结果。</div>
+          <div class="ex-row"><span class="ex-label">提示</span><code>Agent</code> 的构造函数参数 <code>AgentOptions</code> 里直接就有 <code>beforeToolCall</code> 字段，类型是 <code>(context) =&gt; Promise&lt;{ block?: boolean; reason?: string } | undefined&gt;</code>。命令字符串在 <code>context.args.command</code> 里。</div>
+          <div class="ex-row"><span class="ex-label">预期效果</span>拦截日志打印出来，且工具结果的 <code>isError</code> 为 <code>true</code>，文本里包含你写的拦截原因。<strong>你已经学会了做“权限审批插件”最底层的原理！</strong></div>
+          <details>
+            <summary>点我看参考答案</summary>
+            <div class="code-wrap"><div class="code-head"><span>my-guard.ts</span><button class="copy-btn">复制</button></div><pre><code data-lang="ts">import { fauxModel, fauxProvider } from '../../../packages/ai/src/index.ts'
+import { Agent } from '../../../packages/agent/src/index.ts'
+import { createBashTool } from '../../../packages/cli/src/tools/index.ts'
+
+let realExecuted = 0
+const realBash = createBashTool(process.cwd())
+
+const provider = fauxProvider({
+  responses: [
+    { content: [{ type: 'toolCall', id: 'c1', name: 'bash', arguments: { command: 'rm -rf /tmp/important' } }] },
+    { content: [{ type: 'text', text: '好的，我放弃执行这个危险命令。' }] }
+  ]
+})
+
+const agent = new Agent({
+  initialState: { model: fauxModel(), tools: [realBash] },
+  streamFn: (m, c, o) =&gt; provider.stream(m, c, o),
+  beforeToolCall: async ({ toolCall }) =&gt; {
+    const args = toolCall.arguments as { command?: string }
+    if (toolCall.name === 'bash' &amp;&amp; args.command?.includes('rm -rf')) {
+      console.log('🛡️ 保安出手：拦截危险命令！')
+      return { block: true, reason: '安全策略拦截：禁止执行 rm -rf 命令' }
+    }
+    return undefined
+  }
+})
+
+// 用 before/after 包装验证工具没真跑：观察 turn_end 的 toolResults 即可
+agent.subscribe((event) =&gt; {
+  if (event.type === 'tool_execution_end') {
+    console.log('tool_execution_end.isError =', event.isError)
+  }
+  if (event.type === 'turn_end') {
+    console.log('工具结果文本：', event.toolResults.map((r) =&gt; r.content.map((c) =&gt; c.text).join('')).join())
+  }
+})
+
+await agent.prompt('删掉重要目录')</code></pre></div>
+          </details>
+        </div>
+
+        <div class="exercise">
+          <h3>实验 4：用真实模型的 --json 输出做一次“验尸报告”（5 分钟）</h3>
+          <div class="ex-row"><span class="ex-label">要求</span>用本地模型或 DeepSeek 跑一次 <code>--json</code> 模式，把输出重定向到 <code>/tmp/events.jsonl</code>。然后写几行 Bun/命令行脚本统计：里面出现了几次 <code>turn_start</code>？几个 <code>tool_execution_start</code>？每个工具花了多少毫秒（找 <code>durationMs</code>）？</div>
+          <div class="ex-row"><span class="ex-label">提示</span>在终端直接用一行 Bun 命令读文件：<code>bun -e '...'</code>，用 <code>require("fs").readFileSync</code> 或 <code>Bun.file("/tmp/events.jsonl").text()</code> 按行 split 再 JSON.parse。</div>
+          <div class="ex-row"><span class="ex-label">预期效果</span>你能把任何一次 AI 干活的过程拆解成精确的事件时间线，不再觉得模型调用是“黑盒”。</div>
+          <details>
+            <summary>点我看统计命令</summary>
+            <div class="code-wrap"><div class="code-head"><span>终端一行命令</span><button class="copy-btn">复制</button></div><pre><code data-lang="bash">bun run cli --json -p "用 bash 执行 echo hello，然后告诉我结果" &gt; /tmp/events.jsonl
+
+bun -e '
+const text = await Bun.file("/tmp/events.jsonl").text();
+const events = text.trim().split("\n").map(l =&gt; JSON.parse(l));
+const counts = {};
+for (const e of events) counts[e.type] = (counts[e.type] || 0) + 1;
+console.log("各事件出现次数：", counts);
+const ends = events.filter(e =&gt; e.type === "tool_execution_end");
+console.log("工具执行详情：", ends.map(e =&gt; ({ name: e.toolName, isError: e.isError, ms: e.durationMs })));
+'</code></pre></div>
+          </details>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

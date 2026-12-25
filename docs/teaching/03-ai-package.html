@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHAPTER 03 · 读懂 @kern/ai</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="teaching.js" defer></script>
+</head>
+<body class="single-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">kern</span>
+      <span>Kern 第一版 · 小白源码精读课</span>
+      <button class="btn-small menu-toggle" id="menuToggle" aria-label="打开目录">目录</button>
+    </div>
+    <div class="top-actions">
+      <span class="hint" id="progressLabel">导览页</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="side-title">学习目录（独立分页）</p>
+      <ul class="nav-list" id="navList"></ul>
+      <div class="side-links">
+        <div>📘 深入资料：</div>
+        <div><a href="../architecture.md">docs/architecture.md</a></div>
+        <div><a href="../upgrade/README.md">docs/upgrade/README.md</a></div>
+        <div style="margin-top:10px; font-size:12px; color:var(--muted);">💡 改样式只改 style.css；改某一章只改对应的 .html 文件。</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="chapter active" id="ch-3">
+<div class="chapter-eyebrow">CHAPTER 03 · 源码第一站</div>
+        <h1>第 3 章 · 读懂 <span style="color:#d97706">@kern/ai</span>：把模型变成标准事件流</h1>
+        <div class="goal-card">
+          <div class="meta">阅读约 25 分钟 · 难度 ★★★☆☆ · 对应包 <code>packages/ai</code></div>
+          <strong>学完这章你能做到：</strong>
+          <ul style="margin:4px 0 0;">
+            <li>说清楚 <code>AssistantMessageEvent</code> 每种事件什么时候出现，为什么叫“归一化协议”</li>
+            <li>明白 <code>EventStream</code> 解决了什么问题，为什么比单纯 <code>async function* yield</code> 灵活</li>
+            <li>独立运行示例 01，看着模型流式“吐字”</li>
+          </ul>
+        </div>
+
+        <h2>3.1 为什么需要“归一化事件协议”？</h2>
+        <p>OpenAI、DeepSeek、Anthropic、Google 返回的流式数据格式<strong>全都长得不一样</strong>：</p>
+        <ul>
+          <li>OpenAI 的工具调用放在 <code>delta.tool_calls</code> 里，工具参数是一段一段挤出来的字符串碎片；</li>
+          <li>DeepSeek 思考过程放在 <code>delta.reasoning_content</code>；</li>
+          <li>Anthropic 发的是 <code>content_block_start</code>、<code>content_block_delta</code>、<code>input_json_delta</code> 这类事件名。</li>
+        </ul>
+        <p>如果 <code>agent</code> 循环直接处理这些原始格式，循环里就会写满 <code>if (provider === 'deepseek') ... else if (provider === 'anthropic') ...</code>，变成一锅粥。</p>
+        <p>PI 和 Kern 的做法：<strong>在边界处翻译一次</strong>。所有 Provider 适配器都把原始响应翻译成同一套 <code>AssistantMessageEvent</code> 事件，上层只认这一套语言。</p>
+
+        <h2>3.2 读 types.ts：记住“四种消息 + 五种事件段”</h2>
+        <p>打开 <code>packages/ai/src/types.ts</code>（仅 125 行），核心概念就这几样：</p>
+        <ul>
+          <li><strong>内容块（ContentBlock）</strong>：一条消息里面可以装的“积木”——<code>TextContent</code>（文字）、<code>ThinkingContent</code>（思考过程）、<code>ToolCall</code>（工具调用，含 <code>id</code>、<code>name</code>、<code>arguments</code>）。</li>
+          <li><strong>Message（消息）四种角色</strong>：
+            <ul>
+              <li><code>user</code>：用户说的话</li>
+              <li><code>assistant</code>：模型说的话（里面可能有文字，也可能有 <code>toolCall</code> 块！还附带 <code>usage</code> token 用量与 <code>stopReason</code> 停止原因）</li>
+              <li><code>toolResult</code>：工具执行完的结果（带 <code>toolCallId</code>，方便模型对上号是哪次调用）</li>
+              <li><code>system</code>：系统消息（预留类型；第一版实际请求时用 <code>Context.systemPrompt</code> 单独传系统提示词）</li>
+            </ul>
+          </li>
+          <li><strong>Tool（工具声明）</strong>：只有 <code>name</code>、<code>description</code>、<code>parameters</code>（JSON Schema 格式的参数说明书）。注意！这里的 <code>Tool</code> 只是“告诉模型我能用什么工具”的说明书，<strong>没有执行函数</strong>。真正带 <code>execute</code> 的是后面 <code>agent</code> 层的 <code>AgentTool</code>——这个小设计非常重要，体现了分层！</li>
+          <li><strong>Context（一次模型请求的全部输入）</strong>：<code>{ systemPrompt?, messages, tools? }</code>。</li>
+        </ul>
+
+        <p>再看 <code>AssistantMessageEvent</code>（模型流式输出的事件类型）：</p>
+        <div class="code-wrap"><div class="code-head"><span>packages/ai/src/types.ts · 事件协议简化示意（真实代码见原文件）</span><button class="copy-btn">复制</button></div><pre><code data-lang="ts">type AssistantMessageEvent =
+  | { type: 'start'; partial: AssistantMessage }
+  | { type: 'text_start'; contentIndex: number; partial: AssistantMessage }
+  | { type: 'text_delta'; contentIndex: number; delta: string; partial: AssistantMessage }
+  | { type: 'text_end'; contentIndex: number; content: string; partial: AssistantMessage }
+  | { type: 'thinking_start'; contentIndex: number; partial: AssistantMessage }
+  | { type: 'toolcall_start'; contentIndex: number; partial: AssistantMessage }
+  // （thinking_delta/end 与 toolcall_delta/end 同理，完整列表见 types.ts）
+  | { type: 'done'; reason: 'stop' | 'length' | 'toolUse'; message: AssistantMessage }
+  | { type: 'error'; reason: 'aborted' | 'error'; error: AssistantMessage }</code></pre></div>
+
+        <div class="callout analogy">
+          <div class="callout-title">💡 partial 是什么？</div>
+          <p><code>partial</code> 是“到现在为止已经收到的那半句回答”的完整消息对象。流式输出就像拼拼图：每来一块新碎片（<code>delta</code>），拼图（<code>partial</code>）就多一点；到 <code>text_end</code> 时这块拼图就定稿了；到 <code>done</code> 时整张图完成（<code>message</code>）。</p>
+        </div>
+
+        <h2>3.3 读 event-stream.ts：奶茶店“叫号队列”模型</h2>
+        <p>文件只有 131 行，打开 <code>packages/ai/src/event-stream.ts</code>。我们先想一个问题：模型在后台拼命往外推数据，但界面（消费者）可能还没开始读，或者读得慢，怎么办？</p>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 780 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="EventStream 队列示意">
+            <g font-family="-apple-system, 'PingFang SC', sans-serif">
+              <rect x="20" y="45" width="170" height="76" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+              <text x="105" y="76" text-anchor="middle" font-size="14" font-weight="700" fill="#b45309">生产者（Provider）</text>
+              <text x="105" y="100" text-anchor="middle" font-size="12" fill="#475569">stream.push(event)</text>
+
+              <path d="M190 83 H245" stroke="#334155" stroke-width="2" fill="none"/>
+              <polygon points="250,83 242,78 242,88" fill="#334155"/>
+
+              <rect x="255" y="35" width="270" height="96" rx="10" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+              <text x="390" y="58" text-anchor="middle" font-size="13" font-weight="700" fill="#334155">EventStream 内部缓冲区（队列）</text>
+              <rect x="275" y="70" width="46" height="34" rx="5" fill="#e2e8f0"/>
+              <rect x="328" y="70" width="46" height="34" rx="5" fill="#e2e8f0"/>
+              <rect x="381" y="70" width="46" height="34" rx="5" fill="#e2e8f0"/>
+              <text x="290" y="123" font-size="11" fill="#64748b">push 先存着，不丢</text>
+              <text x="430" y="90" font-size="11" fill="#64748b">…</text>
+
+              <path d="M525 83 H580" stroke="#334155" stroke-width="2" fill="none"/>
+              <polygon points="585,83 577,78 577,88" fill="#334155"/>
+
+              <rect x="590" y="45" width="175" height="76" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+              <text x="677" y="76" text-anchor="middle" font-size="14" font-weight="700" fill="#15803d">消费者（Agent 循环）</text>
+              <text x="677" y="100" text-anchor="middle" font-size="12" fill="#475569">for await (event of s)</text>
+            </g>
+          </svg>
+        </div>
+
+        <p><code>EventStream&lt;T, R&gt;</code> 做的事非常朴素：</p>
+        <ol>
+          <li>内部有一个 FIFO 队列（先进先出）。生产者调 <code>push(event)</code>：如果消费者正等着，就直接塞给等待者；否则放进队列排队。</li>
+          <li>消费者写 <code>for await (const e of stream)</code>：队列有货就拿出来；没货就挂起（返回一个 pending Promise），直到下次 <code>push</code> 或 <code>end</code> 被叫醒。</li>
+          <li>构造函数接收两个函数：<code>isComplete</code>（判断哪个事件是“完工信号”）和 <code>extractResult</code>（从完工事件里提取最终结果）。一旦 <code>push</code> 了 <code>done</code> 或 <code>error</code> 事件，<code>result()</code> 的 Promise 就立刻 resolve 最终结果。</li>
+          <li>子类 <code>AssistantMessageEventStream</code> 顺手记录耗时（给最终消息填 <code>durationMs</code>）。</li>
+        </ol>
+
+        <h3>三角对比：EventStream vs 两种常见替代</h3>
+        <table>
+          <tr><th>方案</th><th>长什么样</th><th>优势</th><th>短板</th></tr>
+          <tr><td><strong>EventStream（本项目 / PI）</strong></td><td>一个类实例，能 <code>push</code> 也能 <code>for await</code>，还有 <code>result()</code></td><td>生产与消费解耦；既能实时看流，也能一行 <code>await stream.result()</code> 拿最终结果；测试方便</td><td>多写几十行队列代码</td></tr>
+          <tr><td>裸 <code>async function* yield</code></td><td>生成器函数逐个 yield 事件</td><td>写起来极简</td><td>想要“最终结果”得自己包装返回值或用外部变量存；生产过程绑在迭代节奏上</td></tr>
+          <tr><td>直接返回完整 <code>Promise&lt;Message&gt;</code></td><td>等模型全部生成完一次性返回</td><td>调用最简单</td><td>完全失去流式打字效果，长回答用户要等十几秒白屏</td></tr>
+        </table>
+
+        <h2>3.4 读 openai-compatible.ts：SSE 是怎么回事</h2>
+        <p>SSE（Server-Sent Events，服务器推送事件）就是 HTTP 响应不一次发完，而是<strong>保持连接不断开，隔几毫秒发一行 <code>data: {...}\n\n</code></strong>，最后发一行 <code>data: [DONE]</code>。</p>
+        <p>打开 <code>packages/ai/src/providers/openai-compatible.ts</code>，按这 4 个点跳着读：</p>
+        <ol>
+          <li><strong><code>convertMessages</code></strong>：把我们的 <code>Message[]</code> 翻译成 OpenAI 要求的格式。<code>user</code> 文字提取成字符串；assistant 的 <code>toolCall</code> 变成 <code>tool_calls</code>；<code>toolResult</code> 变成 <code>role: 'tool'</code>。</li>
+          <li><strong>请求体</strong>：重点看 <code>requestBody</code>：必须传 <code>stream: true</code>；传 <code>stream_options: { include_usage: true }</code> 让服务端最后告诉你 token 用量；把 <code>tools</code> 包成 OpenAI 的 <code>{ type: 'function', function: {...} }</code> 结构。</li>
+          <li><strong><code>processLine</code> 和 <code>handleChunk</code></strong>：把字节流用 <code>TextDecoder</code> 解码，按换行切行，遇到 <code>data: [DONE]</code> 就结束；每收到 JSON 块就更新当前打开的文字块 / 思考块 / 工具块并 <code>stream.push(...)</code>。</li>
+          <li><strong>工具参数是碎片！</strong>比如 <code>{"path":"a.txt"}</code> 可能被拆成 <code>'{"pa'</code>、<code>'th":"a.txt"}'</code> 分好几次发过来。适配器把字符串拼起来（<code>state.argumentsText += argsDelta</code>），拼完整后用 <code>JSON.parse</code> 解析；如果最后都拼不出合法 JSON，就在 <code>ToolCall.argumentsError</code> 里记下错误，不瞎执行。</li>
+        </ol>
+
+        <div class="callout warn">
+          <div class="callout-title">⚠️ 为什么 Provider 出错时“不 throw”而是发 error 事件？</div>
+          <p>看 <code>Provider</code> 接口注释和类型：<code>stream()</code> 契约是“永不 throw，失败编码在事件流里”。原因：HTTP 请求失败可能发生在流读到一半的时候（此时流已经返回给你了，函数早 return 了，根本没法在外面 throw 被同一个 try/catch 接到）。统一用流里的 <code>{ type: 'error', reason, error }</code> 通知失败，上层处理逻辑只有一条路径，特别干净。</p>
+        </div>
+
+        <h2>3.5 动手跑一下示例 01（无需联网）</h2>
+        <p>在仓库根目录运行（脚本用的是离线假模型 faux，不会消耗你的 Key）：</p>
+        <div class="code-wrap"><div class="code-head"><span>终端</span><button class="copy-btn">复制</button></div><pre><code data-lang="bash">bun run docs/teaching/examples/01-event-stream.ts</code></pre></div>
+        <p>预期输出（完整脚本在 <code>docs/teaching/examples/01-event-stream.ts</code>，只有 45 行，建议打开读一遍）：</p>
+        <div class="out-block">--- 开始消费流式事件 ---
+[start]
+[text_start]
+[text_delta] 新增文本: "你好，"
+[text_delta] 新增文本: "我是 "
+...
+[done]
+--- 最终完整消息 ---
+stopReason: stop
+文本内容: 你好，我是 Kern！</div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

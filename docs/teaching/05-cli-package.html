@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHAPTER 05 · 读懂 @kern/cli</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="teaching.js" defer></script>
+</head>
+<body class="single-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">kern</span>
+      <span>Kern 第一版 · 小白源码精读课</span>
+      <button class="btn-small menu-toggle" id="menuToggle" aria-label="打开目录">目录</button>
+    </div>
+    <div class="top-actions">
+      <span class="hint" id="progressLabel">导览页</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="side-title">学习目录（独立分页）</p>
+      <ul class="nav-list" id="navList"></ul>
+      <div class="side-links">
+        <div>📘 深入资料：</div>
+        <div><a href="../architecture.md">docs/architecture.md</a></div>
+        <div><a href="../upgrade/README.md">docs/upgrade/README.md</a></div>
+        <div style="margin-top:10px; font-size:12px; color:var(--muted);">💡 改样式只改 style.css；改某一章只改对应的 .html 文件。</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="chapter active" id="ch-5">
+<div class="chapter-eyebrow">CHAPTER 05 · 源码第三站</div>
+        <h1>第 5 章 · 读懂 <span style="color:#2563eb">@kern/cli</span>：拼成能干活的 Coding Agent</h1>
+        <div class="goal-card">
+          <div class="meta">阅读约 25 分钟 · 难度 ★★☆☆☆ · 对应包 <code>packages/cli</code></div>
+          <strong>学完这章你能做到：</strong>
+          <ul style="margin:4px 0 0;">
+            <li>理解 Session（会话）持久化为什么用 JSONL 一行一条，以及为什么按 <code>id/parentId</code> 存成树</li>
+            <li>知道四个内置工具各自的设计细节和踩坑点</li>
+            <li>清楚从你在终端敲下 <code>bun run cli -p "..."</code> 到屏幕上出现文字，完整走过了哪些函数</li>
+          </ul>
+        </div>
+
+        <h2>5.1 全景调用链：一条 prompt 的一生</h2>
+        <div class="diagram-box">
+          <svg viewBox="0 0 780 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CLI 完整调用链">
+            <defs>
+              <marker id="arr5" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+                <path d="M1 1 L7 4 L1 7 Z" fill="#475569"/>
+              </marker>
+            </defs>
+            <g font-family="-apple-system, 'PingFang SC', sans-serif">
+              <rect x="10" y="46" width="132" height="72" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+              <text x="76" y="74" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">cli.ts · main()</text>
+              <text x="76" y="96" text-anchor="middle" font-size="11" fill="#475569">解析参数 + .env</text>
+
+              <path d="M142 82 H162" stroke="#475569" stroke-width="1.6" fill="none" marker-end="url(#arr5)"/>
+
+              <rect x="166" y="46" width="144" height="72" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+              <text x="238" y="72" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">new AgentSession</text>
+              <text x="238" y="94" text-anchor="middle" font-size="10.5" fill="#475569">组装 tools/prompt/Agent</text>
+
+              <path d="M310 82 H330" stroke="#475569" stroke-width="1.6" fill="none" marker-end="url(#arr5)"/>
+
+              <rect x="334" y="46" width="132" height="72" rx="8" fill="#eff6ff" stroke="#2563eb"/>
+              <text x="400" y="72" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">runPrintMode</text>
+              <text x="400" y="94" text-anchor="middle" font-size="10.5" fill="#475569">订阅事件并写屏幕</text>
+
+              <path d="M466 82 H486" stroke="#475569" stroke-width="1.6" fill="none" marker-end="url(#arr5)"/>
+
+              <rect x="490" y="46" width="132" height="72" rx="8" fill="#f0fdf4" stroke="#16a34a"/>
+              <text x="556" y="72" text-anchor="middle" font-size="12" font-weight="700" fill="#15803d">session.prompt</text>
+              <text x="556" y="94" text-anchor="middle" font-size="10.5" fill="#475569">进入 agentLoop</text>
+
+              <path d="M622 82 H642" stroke="#475569" stroke-width="1.6" fill="none" marker-end="url(#arr5)"/>
+
+              <rect x="646" y="46" width="124" height="72" rx="8" fill="#fffbeb" stroke="#d97706"/>
+              <text x="708" y="72" text-anchor="middle" font-size="12" font-weight="700" fill="#b45309">Models.stream</text>
+              <text x="708" y="94" text-anchor="middle" font-size="10.5" fill="#475569">HTTP SSE 到模型</text>
+            </g>
+          </svg>
+        </div>
+
+        <h2>5.2 SessionManager：为什么是 JSONL，为什么是树？</h2>
+        <p>打开 <code>packages/cli/src/session-manager.ts</code>（221 行）。</p>
+        <p><strong>JSONL（JSON Lines）</strong> 就是“每行是一个独立 JSON 对象”的文本文件。不用把整个文件包在一个大 <code>[...]</code> 数组里。好处是：</p>
+        <ul>
+          <li><strong>追加极快且不怕中途崩</strong>：写新消息只需在文件末尾加一行（<code>appendFileSync</code>）。如果是普通 JSON 大数组，每次追加都得改倒数第二个字符的括号，程序崩了就整个文件解析失败！</li>
+          <li><strong>天然按时间有序</strong>：按行从上到下读就是事情发生的顺序。</li>
+        </ul>
+        <p>每条记录（entry）都有 <code>id</code> 和 <code>parentId</code>（父亲 id）。为什么不是简单的一维数组？为了<strong>分支</strong>：如果你回到第 3 句话重新问了一个不同的问题，新的第 4 句话的 <code>parentId</code> 指向第 3 句，旧的分支照样留在文件里没丢。第一版的 CLI 只做了单分支顺序追加（新消息总是挂在当前 <code>leafId</code> 后面），但格式已经为未来做好准备了。</p>
+        <p>读这几个方法就通了：<code>create</code>（新建文件写 header）→ <code>open</code>（读所有行恢复内存）→ <code>appendMessage</code>（追加并落盘）→ <code>getBranch</code>（从 leaf 顺藤摸瓜找 parent 走到根）→ <code>buildMessages</code>（把 branch 上的 <code>message</code> 提出来给模型用）。</p>
+
+        <h2>5.3 四个内置工具：看看工程上的小心思</h2>
+        <table>
+          <tr><th>工具文件</th><th>干什么</th><th>值得学习的细节</th></tr>
+          <tr><td><code>tools/read.ts</code>（75 行）</td><td>读文本文件</td><td>输出带行号（<code>1\t内容</code>，模型引用行号方便）；支持 <code>offset</code> / <code>limit</code> 只读一段，防止一个大文件撑爆模型上下文；单行超 2000 字符截断</td></tr>
+          <tr><td><code>tools/write.ts</code>（39 行）</td><td>写新文件/全量覆盖</td><td>用 <code>mkdirSync(dirname, { recursive: true })</code> 自动建父目录，不需要模型先去跑 mkdir</td></tr>
+          <tr><td><code>tools/edit.ts</code>（74 行）</td><td>精准改文件里的某一段</td><td>要求 <code>oldText</code> 在文件里<strong>只出现一次</strong>，否则报错让模型给更多上下文（防止改错地方）；用 <code>replace(oldText, () => newText)</code> 函数写法避免 <code>$</code> 被 JS 当成特殊替换符</td></tr>
+          <tr><td><code>tools/bash.ts</code>（101 行）</td><td>跑 shell 命令</td><td>用 <code>Bun.spawn(['bash', '-c', cmd])</code>；有超时定时器（默认 120 秒）和 <code>signal</code> 取消杀进程；stdout/stderr 分开拼接；超过 30,000 字符截断保护；非零退出码标 <code>isError: true</code></td></tr>
+        </table>
+
+        <h2>5.4 system-prompt.ts 与 AgentSession：没有魔法的胶水层</h2>
+        <p><strong>System prompt 不是神秘咒语，它就是字符串拼接！</strong>打开 <code>system-prompt.ts</code>（68 行），<code>buildSystemPrompt</code> 就是把三部分拼起来：</p>
+        <ol>
+          <li>基础规则（按启用了哪些工具条件拼接，比如有 bash 才写“用 bash 跑测试”，最后加“保持简洁”）；</li>
+          <li>工具清单（<code>- 工具名: 描述第一行</code>）和工作目录 <code>&lt;cwd&gt;</code>；</li>
+          <li>项目说明文件：如果工作目录下存在 <code>AGENTS.md</code>，读出来包在 <code>&lt;project_instructions&gt;</code> 标签里塞进提示词。</li>
+        </ol>
+
+        <p>再看 <code>agent-session.ts</code>（124 行），它把 <code>Agent</code> 和 <code>SessionManager</code> 粘在一起的机制<strong>简单到只有一件事</strong>：</p>
+        <div class="code-wrap"><div class="code-head"><span>packages/cli/src/agent-session.ts · 核心胶水逻辑（摘录思路）</span><button class="copy-btn">复制</button></div><pre><code data-lang="ts">// 1. 启动时用会话文件里的历史初始化 Agent 的 messages
+const agent = new Agent({
+  initialState: {
+    systemPrompt,
+    model: options.model,
+    tools,
+    messages: this.sessionManager.buildMessages() // ← 恢复历史就靠这一行
+  },
+  streamFn: options.streamFn
+})
+
+// 2. 订阅 Agent 事件，每完成一条消息（message_end）就追加到账本里
+this.unsubscribe = this.agent.subscribe((event) => {
+  if (event.type === 'message_end') this.persistMessage(event.message)
+})
+// persistMessage 内部：跳过 error / aborted 的助手消息，其它调 sessionManager.appendMessage(message)</code></pre></div>
+        <p>看明白了吗？<strong>Agent 自己只管内存里的对话循环，SessionManager 只管文件，两边不互相耦合，靠事件把它们缝在一起。</strong>这就是“事件驱动架构”最迷人的地方。你之后想在数据库里存会话（比如 Postgres），只要换掉 <code>SessionManager</code>，<code>Agent</code> 毫发无损。</p>
+
+        <h2>5.5 cli.ts、print-mode.ts 与 env.ts：临门一脚</h2>
+        <ul>
+          <li><code>print-mode.ts</code>（81 行）：
+            <ul>
+              <li><code>mode: 'text'</code> 时只关心 <code>message_update</code> 里的 <code>text_delta</code>，拿到 <code>delta</code> 立刻 <code>process.stdout.write(delta)</code> 打到终端——这就是你在屏幕上看到打字机效果的原因。</li>
+              <li><code>mode: 'json'</code> 时把每个 <code>AgentEvent</code> 转成一行 JSON。注意 <code>toJsonEvent</code> 函数：它会剥掉 <code>message_update</code> 里面那个越来越大的 <code>partial</code> 快照（否则每一行 JSON 都重复包含整段历史，文件又大又慢），只留轻量的增量事件。</li>
+              <li>出错时往 stderr 写 <code>Error: ...</code> 并返回 <code>exitCode = 1</code>，方便脚本判断成功失败。</li>
+            </ul>
+          </li>
+          <li><code>cli.ts</code>（245 行）：纯手写参数解析 <code>parseArgs</code>（零依赖！就是遍历数组用 <code>switch (token)</code> 识别 <code>--model</code>、<code>--base-url</code> 等参数）；然后组装 <code>openaiCompatibleProvider</code> → <code>createModels</code> → <code>AgentSession</code> → <code>runPrintMode</code>。</li>
+          <li><code>env.ts</code>（64 行）：解析 <code>.env</code> 文件。重点：<strong>默认不覆盖已经存在的环境变量</strong>（所以终端里 <code>export</code> 的设置优先于 <code>.env</code>）。</li>
+        </ul>
+
+        <h2>5.6 用真实模型跑示例 03</h2>
+        <p>这个示例注册了一个你自己写的 <code>get_weather</code> 工具（数据是写死的假天气，但调用流程 100% 真实）：</p>
+        <div class="code-wrap"><div class="code-head"><span>终端（两种模型任选其一）</span><button class="copy-btn">复制</button></div><pre><code data-lang="bash"># 用本地 LM Studio 的 Qwen（零 API 费用）
+bun run docs/teaching/examples/03-real-tool-agent.ts --local
+
+# 用 .env 里配的 DeepSeek
+bun run docs/teaching/examples/03-real-tool-agent.ts</code></pre></div>
+        <p>我替你实测了这两个命令：两个模型都<strong>同时发起了“查北京”和“查杭州”两个工具调用</strong>，Kern 并行执行完两个工具、把结果塞回去，模型第二轮给出了带表格的散步建议！这就是第 4 章学的并行工具执行在真实世界的样子。</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

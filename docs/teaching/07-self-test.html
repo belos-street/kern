@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHAPTER 07 · 自测问答与进阶</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="teaching.js" defer></script>
+</head>
+<body class="single-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">kern</span>
+      <span>Kern 第一版 · 小白源码精读课</span>
+      <button class="btn-small menu-toggle" id="menuToggle" aria-label="打开目录">目录</button>
+    </div>
+    <div class="top-actions">
+      <span class="hint" id="progressLabel">导览页</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="side-title">学习目录（独立分页）</p>
+      <ul class="nav-list" id="navList"></ul>
+      <div class="side-links">
+        <div>📘 深入资料：</div>
+        <div><a href="../architecture.md">docs/architecture.md</a></div>
+        <div><a href="../upgrade/README.md">docs/upgrade/README.md</a></div>
+        <div style="margin-top:10px; font-size:12px; color:var(--muted);">💡 改样式只改 style.css；改某一章只改对应的 .html 文件。</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="chapter active" id="ch-7">
+<div class="chapter-eyebrow">CHAPTER 07 · 检验与进阶</div>
+        <h1>第 7 章 · 自测问答 & 接下来往哪走</h1>
+        <div class="goal-card">
+          <div class="meta">自测约 15 分钟</div>
+          <strong>怎么用这章：</strong>看着问题先自己在脑子里说一遍答案，再点开核对。如果 8 题能答对 6 题以上，说明第一版的核心设计你已经吃透了！
+        </div>
+
+        <details>
+          <summary><strong>问 1：</strong>大模型输出的“我要调用 read 工具”，到底是谁执行的？模型自己会去读文件吗？</summary>
+          <p><strong>答：</strong>不是模型读的。模型只是输出了结构化的工具调用请求（包含工具名 <code>name</code> 和参数 <code>arguments</code>）。真正执行读文件的是 Kern 的 <code>Agent</code> 循环：循环找到对应的 <code>AgentTool</code>，调用它的 <code>execute()</code> 函数拿到结果，包装成 <code>toolResult</code> 消息发回给模型。</p>
+        </details>
+
+        <details>
+          <summary><strong>问 2：</strong>为什么模型循环放在 <code>agent</code> 包里，而不是 <code>ai</code> 包里？</summary>
+          <p><strong>答：</strong><code>ai</code> 的职责只是“把一次模型请求翻译好、把流式结果标准化”（单次请求边界），它不应该关心循环、不关心工具要不要执行。把循环放 <code>agent</code> 后，<code>ai</code> 保持纯粹、可以单独用来做单次问答；循环也可以换模型 Provider 而不需要重写。</p>
+        </details>
+
+        <details>
+          <summary><strong>问 3：</strong><code>Tool</code> 和 <code>AgentTool</code> 有什么区别？为什么要分两种？</summary>
+          <p><strong>答：</strong><code>Tool</code>（在 <code>ai</code> 层）是工具说明书：<code>name + description + parameters(JSON Schema)</code>，发给模型声明工具。而 <code>AgentTool</code>（在 <code>agent</code> 层）多了 <code>label</code>、<code>execute</code> 函数和执行模式，是运行时真正能执行的实体。传给 <code>Context.tools</code> 给模型时，<code>AgentTool</code> 天然兼容 <code>Tool</code> 的结构，多出来的 <code>execute</code> 字段不会发给模型（<code>convertTools</code> 只挑那三个字段）。</p>
+        </details>
+
+        <details>
+          <summary><strong>问 4：</strong>并行执行工具时，为什么 <code>tool_execution_end</code> 按完成先后发，但 <code>toolResult</code> 消息按源顺序写？</summary>
+          <p><strong>答：</strong>这是为了同时照顾“实时体验”和“上下文确定性”：<code>tool_execution_end</code> 是给 UI 看的进度播报，哪个快哪个先播报能让用户尽早看到结果；而写进 <code>messages</code> 的 <code>toolResult</code> 消息要喂给模型、还要落盘重放，按模型原始 toolCall 顺序排列能保证上下文结构稳定、回放一致，也兼容对顺序敏感的模型接口。</p>
+        </details>
+
+        <details>
+          <summary><strong>问 5：</strong>为什么 <code>state.messages</code> 只在 <code>message_end</code> 才新增，而不是流式一开始就用？</summary>
+          <p><strong>答：</strong><code>state.messages</code> 代表“已完成的对话消息”。流式进行中的半成品放在 <code>state.streamingMessage</code> 里。这样设计能避免网络中途断开、abort 或异常时，把不完整的助手消息当作完整消息持久化进会话文件，导致下次恢复会话时把坏数据发给模型。</p>
+        </details>
+
+        <details>
+          <summary><strong>问 6：</strong><code>steer</code> 和 <code>followUp</code> 有什么区别？它们在循环的哪里被检查？</summary>
+          <p><strong>答：</strong><code>steer</code> 是“当前回合内尽快插话”：在当前助手的工具调用执行完之后、下一次请求模型之前被取出注入；<code>followUp</code> 是“等活干完再追加”：只有当模型不再有工具调用、steering 队列也空了（Agent 准备结束）时才被取出，并让它继续再跑。对应 <code>runLoop</code> 的内层循环末尾（查 steer）和外层循环末尾（查 followUp）。</p>
+        </details>
+
+        <details>
+          <summary><strong>问 7：</strong>第一版会话文件里已经有 <code>id</code> 和 <code>parentId</code>，为什么作者说它是“树”而不是一条链？</summary>
+          <p><strong>答：</strong>因为 <code>SessionManager</code> 内部维护了 <code>leafId</code> 和 <code>setLeaf()</code>，可以把叶指针切回任意历史节点。之后 <code>appendMessage</code> 的新节点 <code>parentId</code> 就指向那个旧节点，在同一个文件里长出分叉，旧分支不会被删。只是 CLI 第一版还没暴露“切换叶子”的界面命令。</p>
+        </details>
+
+        <details>
+          <summary><strong>问 8：</strong>我们之后要做 TUI、权限审批、MCP 工具接入，按项目原则应该改 <code>agentLoop</code> 加插件机制吗？</summary>
+          <p><strong>答：</strong>不该。应该学 PI 的做法：<code>agentLoop</code> 保持纯净，扩展宿主放在 <code>cli</code> 层（未来插件用 <code>ExtensionRunner</code>）。审批和 MCP 都只用现有挂点就能实现：审批用 <code>beforeToolCall</code> 组合函数，MCP 只是把远端工具包装成 <code>AgentTool</code> 放进工具列表；TUI 只是订阅 <code>AgentEvent</code> 做界面渲染。内核不需要知道它们存在。</p>
+        </details>
+
+        <h2>接下来怎么进阶？（按这条路走下去）</h2>
+        <ol>
+          <li><strong>想动手扩展但不知道加什么</strong> → 看仓库的 <code>docs/upgrade/README.md</code>，里面有我们整理好的「插件化升级路线图」：插件系统（Extensions）、TUI、会话压缩（compaction）、MCP、第二 Provider 全部按“不污染内核”设计好了包位置和挂点。</li>
+          <li><strong>想对照 PI 原版源码看更复杂的设计</strong> → 打开 <code>docs/architecture.md</code> 第 6 节的「PI 源码对照表」，左边是 PI 官方文件路径，右边是我们 Kern 的极简对应文件，一行行对比着看为什么 PI 多了那些代码、解决什么问题。</li>
+          <li><strong>让 AI 帮你一起改项目</strong> → 本项目已经初始化好了 <code>AGENTS.md</code> + <code>.agents/</code> 协作体系（参考了你的 skill-kit）。你让 AI 加复杂功能时，它会先按 <code>spec-first</code> 规则在 <code>docs/changes/</code> 写方案给你确认，确认后再动代码。</li>
+        </ol>
+
+        <div class="callout success">
+          <div class="callout-title">🎉 恭喜你读完了 Kern 第一版源码课！</div>
+          <p>如果你愿意，下一课我们可以一起动手实现路线图里的第一个里程碑（比如「<code>--continue</code> 会话恢复 + 最小插件系统 ExtensionRunner」），带着真实需求再读一遍源码，学得最牢。</p>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

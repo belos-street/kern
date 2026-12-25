@@ -97,7 +97,7 @@ bun run cli --list-models --base-url http://127.0.0.1:1234/v1 --no-api-key
 
 | 文档 | 内容 |
 | --- | --- |
-| [teaching/index.html](docs/teaching/index.html) | 面向小白的 HTML 图文教程：从跑起来到逐层读源码 + 动手实验（直接用浏览器打开） |
+| [teaching/index.html](docs/teaching/index.html) | 面向小白的 HTML 图文教程导览页（多分页：各章 `0X-*.html` 独立、样式 `style.css`、脚本 `teaching.js`） |
 | `docs/teaching/examples/` | 教程配套的可直接运行示例脚本（`bun run docs/teaching/examples/<name>.ts`） |
 
 ### 升级路线（后续功能规划）

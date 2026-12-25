@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHAPTER 00 · 先把 Agent 跑起来</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="teaching.js" defer></script>
+</head>
+<body class="single-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">kern</span>
+      <span>Kern 第一版 · 小白源码精读课</span>
+      <button class="btn-small menu-toggle" id="menuToggle" aria-label="打开目录">目录</button>
+    </div>
+    <div class="top-actions">
+      <span class="hint" id="progressLabel">导览页</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="side-title">学习目录（独立分页）</p>
+      <ul class="nav-list" id="navList"></ul>
+      <div class="side-links">
+        <div>📘 深入资料：</div>
+        <div><a href="../architecture.md">docs/architecture.md</a></div>
+        <div><a href="../upgrade/README.md">docs/upgrade/README.md</a></div>
+        <div style="margin-top:10px; font-size:12px; color:var(--muted);">💡 改样式只改 style.css；改某一章只改对应的 .html 文件。</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="chapter active" id="ch-0">
+<div class="chapter-eyebrow">CHAPTER 00 · 先跑起来再说</div>
+        <h1>第 0 章 · 10 分钟把 Kern 跑起来</h1>
+        <div class="goal-card">
+          <div class="meta">阅读约 10 分钟 · 动手约 10 分钟 · 难度 ★☆☆☆☆</div>
+          <strong>学完这章你能做到：</strong>
+          <ul style="margin:4px 0 0;">
+            <li>用 DeepSeek（你配在 <code>.env</code> 里的模型）或本地 LM Studio 的 Qwen 跑通一次对话和一次工具调用</li>
+            <li>看懂命令输出的 JSON 事件是什么、会话文件存在哪里</li>
+            <li>知道去哪里改配置、遇到报错怎么自己排查</li>
+          </ul>
+        </div>
+
+        <h2>0.1 你现在电脑里已经有的“发动机”</h2>
+        <p>Kern 自己不生产“智能”，它是一个<strong>驱动大模型的外壳（harness）</strong>。真正动脑的是大模型，Kern 负责：把对话整理成请求发给模型、把模型要的文件读出来喂回去、把模型说的话显示给你。</p>
+        <p>我帮你检查过你的电脑，现在有两台发动机可用：</p>
+        <table>
+          <tr><th>发动机</th><th>端点（地址）</th><th>模型</th><th>配置方式</th></tr>
+          <tr><td>云端 DeepSeek</td><td><code>https://api.deepseek.com</code></td><td><code>deepseek-flash</code>（你已写进 <code>.env</code>）</td><td>已经在根目录 <code>.env</code> 里配好 Key</td></tr>
+          <tr><td>本地 LM Studio</td><td><code>http://127.0.0.1:1234/v1</code></td><td><code>qwen/qwen4-35b-a3b</code>（你本地已加载）</td><td>命令行指定地址 + <code>--no-api-key</code></td></tr>
+        </table>
+
+        <div class="callout warn">
+          <div class="callout-title">🔐 安全红线：别把 .env 发给别人或提交到 Git</div>
+          <p>你的 <code>.env</code> 里有真实的 <code>OPENAI_API_KEY</code>。仓库的 <code>.gitignore</code> 已经忽略了它，所以不会被 git 追踪。本教程所有示例都不会打印完整 Key。</p>
+        </div>
+
+        <h2>0.2 第一次对话：3 条命令照着敲</h2>
+        <p>打开终端，先进入仓库目录（下面所有命令都默认在这个目录下运行）：</p>
+        <div class="code-wrap"><div class="code-head"><span>终端（Terminal）</span><button class="copy-btn">复制</button></div><pre><code data-lang="bash">cd /Users/belos/code/personal/kern
+
+# 1) 用云端 .env 模型说一句简单的话（打印模式 -p）
+bun run cli -p "用一句话告诉我你是谁"
+
+# 2) 让它真的用工具干活：读文件并回答（工具默认开启 read/write/edit/bash）
+bun run cli -p "用 read 工具读取 package.json，告诉我它的 name 是什么"
+
+# 3) 用你本地的 Qwen 模型（注意地址带 /v1，加 --no-api-key 不带云端密钥）
+bun run cli \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model qwen/qwen4-35b-a3b \
+  --no-api-key \
+  -p "用 bash 工具执行 ls，告诉我根目录有哪些文件夹"</code></pre></div>
+
+        <p>我实际替你跑过前两类命令和本地 Qwen：DeepSeek 和本地 Qwen 都能正确调用 <code>read</code> 工具读文件，然后给出正确答案。</p>
+
+        <h3>顺手认识这几个实用参数</h3>
+        <table>
+          <tr><th>参数 / 环境变量</th><th>作用</th><th>小白怎么理解</th></tr>
+          <tr><td><code>-p</code> / <code>--print</code></td><td>文本输出模式（默认）</td><td>像普通聊天软件一样，只把最终文字流式打给你看</td></tr>
+          <tr><td><code>--json</code></td><td>JSONL 事件输出模式</td><td>每发生一件小事就打印一行 JSON（工程师调试用，第 5 章讲）</td></tr>
+          <tr><td><code>--model &lt;id&gt;</code></td><td>指定模型名</td><td>临时换模型，不改配置文件</td></tr>
+          <tr><td><code>DEFAULT_MODEL</code>（在 <code>.env</code>）</td><td>默认模型名</td><td>不传 <code>--model</code> 时用它（优先级：<code>--model</code> &gt; <code>KERN_MODEL</code> &gt; <code>DEFAULT_MODEL</code>）</td></tr>
+          <tr><td><code>--no-api-key</code></td><td>不带 Authorization 请求头</td><td>连本地模型时防止把 <code>.env</code> 的云端密钥发出去</td></tr>
+          <tr><td><code>--list-models</code></td><td>查询端点支持的模型列表</td><td>不知道模型名叫什么时先查一下</td></tr>
+          <tr><td><code>--session &lt;文件路径&gt;</code></td><td>恢复之前的会话</td><td>接着上次的话继续聊</td></tr>
+          <tr><td><code>--cwd &lt;目录&gt;</code></td><td>指定工作目录</td><td>让工具去读/改别的项目目录里的文件</td></tr>
+        </table>
+
+        <div class="code-wrap"><div class="code-head"><span>试试这两条</span><button class="copy-btn">复制</button></div><pre><code data-lang="bash"># 看看本地 LM Studio 有哪些模型可挑
+bun run cli --list-models --base-url http://127.0.0.1:1234/v1 --no-api-key
+
+# 看看每一次事件到底长什么样（前面 30 行就够看热闹了）
+bun run cli --json -p "你好，只回复两个字：收到" | head -n 20</code></pre></div>
+
+        <h2>0.3 会话文件藏在哪？</h2>
+        <p>每次对话 Kern 都会默默记“账本”。账本位置：</p>
+        <p><code>~/.kern/sessions/&lt;目录编码&gt;/&lt;时间&gt;_&lt;会话ID&gt;.jsonl</code>（macOS 上 <code>~</code> 就是你的用户目录，比如 <code>/Users/belos/.kern/sessions</code>）。</p>
+        <p>用 VS Code 打开其中一个 <code>.jsonl</code> 文件看看：第一行是账本封面（记录这个会话属于哪个文件夹），后面每一行是一条消息。</p>
+
+        <div class="callout tip">
+          <div class="callout-title">🛠 新手报错自救表</div>
+          <ul style="margin:6px 0 0;">
+            <li><strong>提示 HTTP 401 / invalid api key</strong>：Key 填错或失效了，检查 <code>.env</code> 的 <code>OPENAI_API_KEY</code>。</li>
+            <li><strong>提示 cannot reach / Connection refused（连 1234 或 11434）</strong>：本地模型软件没启动，或它的本地 API 服务没开。先打开 LM Studio 的 Local Server 开关（默认端口 1234）。</li>
+            <li><strong>提示 model not found</strong>：模型名拼错。先跑 <code>--list-models</code> 复制准确的模型 id（注意本地模型名里带斜杠，比如 <code>qwen/qwen4-35b-a3b</code>，要完整复制）。</li>
+            <li><strong>改了 .env 没生效</strong>：如果你在终端里已经 <code>export DEFAULT_MODEL=xxx</code> 了，<strong>终端里 export 的环境变量优先于 <code>.env</code> 文件</strong>（这是刻意设计，防止配置文件覆盖你临时的 shell 设置）。</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
