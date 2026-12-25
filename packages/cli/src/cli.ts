@@ -1,17 +1,22 @@
 #!/usr/bin/env bun
 /**
- * Kern CLI（最小 harness）：目前只提供非交互的 print / JSON 模式与本地模型查询。
- * 用法：kern -p "prompt" | kern --json "prompt" | kern --list-models --base-url http://localhost:1234/v1
+ * Kern CLI（最小 harness）：print / JSON 非交互模式、React Ink 交互 TUI 模式、扩展加载与本地模型查询。
+ * 用法：kern -p "prompt" | kern --json "prompt" | kern -i | kern --list-models --base-url http://localhost:1234/v1
  */
 
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createModels, openaiCompatibleModel, openaiCompatibleProvider } from '@kern/ai'
 import type { Model } from '@kern/ai'
+import type { BeforeToolCallContext } from '@kern/agent'
 import { AgentSession } from './agent-session.ts'
 import { loadEnvFiles } from './env.ts'
+import { discoverExtensionFiles, loadExtensionRunner } from './extensions/loader.ts'
+import type { ExtensionRunner } from './extensions/runner.ts'
+import { runInteractiveMode } from './modes/interactive-mode.ts'
 import { runPrintMode, type OutputMode } from './print-mode.ts'
 import { SessionManager } from './session-manager.ts'
+import { createTools } from './tools/index.ts'
 
 interface CliArgs {
   mode: OutputMode
@@ -25,6 +30,8 @@ interface CliArgs {
   listModels: boolean
   thinking: boolean
   showTools: boolean
+  interactive: boolean
+  extensions: string[]
   maxTurns?: number
   help: boolean
   /** 用户显式传了 --json 或 --mode 时置 true，避免后面的 -p 把输出模式覆盖回 text */
@@ -36,10 +43,12 @@ const HELP_TEXT = `Kern — a minimal PI-style coding agent
 Usage:
   kern -p "<prompt>"            Run one prompt and print the final text
   kern --json "<prompt>"        Run one prompt and print agent events as JSONL
+  kern -i                       Interactive TUI mode (also default in a TTY when no prompt is given)
   kern --list-models            List models served by the OpenAI-compatible endpoint
 
 Options:
-  -p, --print               Print mode (default; does not override explicit --json/--mode)
+  -i, --interactive         Interactive TUI mode (React Ink): thinking blocks, tool cards, status footer
+  -p, --print               Print mode (default when prompt given; does not override explicit --json/--mode)
   --json                    JSON event stream mode
   --mode <text|json>        Select output mode
   --thinking                Stream thinking content in dim gray (text mode only)
@@ -54,6 +63,7 @@ Options:
   --list-models             Query GET {base-url}/models and exit
   --cwd <dir>               Working directory (default: current directory)
   --session <file>          Resume an existing session JSONL file
+  --extension <path>        Load an extension module (repeatable; .kern/extensions/*.ts auto-loaded)
   -h, --help                Show this help
 
 Environment:
@@ -73,6 +83,9 @@ Examples:
   # 本地模型 + 流式看思考过程与工具调用摘要
   bun run cli --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key --thinking --show-tools -p "你好"
 
+  # 本地模型 + React Ink 交互 TUI（思考折叠、工具卡片、Token/缓存/上下文/扩展状态栏）
+  bun run cli -i --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key
+
   # 本地 Ollama（OpenAI 兼容端点是 /v1）
   bun run cli --base-url http://127.0.0.1:11434/v1 --model llama3 --no-api-key -p "你好"
 `
@@ -84,6 +97,8 @@ export function parseArgs(argv: string[]): CliArgs {
     listModels: false,
     thinking: false,
     showTools: false,
+    interactive: false,
+    extensions: [],
     help: false
   }
   const positional: string[] = []
@@ -114,6 +129,13 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--json':
         args.mode = 'json'
         args.modeExplicit = true
+        break
+      case '-i':
+      case '--interactive':
+        args.interactive = true
+        break
+      case '--extension':
+        args.extensions.push(takeValue(token))
         break
       case '--thinking':
         args.thinking = true
@@ -225,7 +247,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     process.stdout.write(HELP_TEXT)
     return 0
   }
-  if (!args.prompt && !args.listModels) {
+  const wantsInteractive =
+    args.interactive || (!args.prompt && process.stdin.isTTY && process.stdout.isTTY)
+  if (!args.prompt && !args.listModels && !wantsInteractive) {
     process.stderr.write(`${HELP_TEXT}`)
     return 1
   }
@@ -259,6 +283,22 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   }
   const resolvedSessionManager = sessionManager ?? SessionManager.create(cwd)
 
+  const extensionFiles = [...discoverExtensionFiles(cwd), ...args.extensions]
+  let extensionRunner: ExtensionRunner | null = null
+  let refreshExtensionsUi: (() => void) | undefined
+  if (extensionFiles.length > 0) {
+    try {
+      extensionRunner = await loadExtensionRunner(extensionFiles, {
+        onChange: () => refreshExtensionsUi?.()
+      })
+    } catch (error) {
+      process.stderr.write(
+        `Error: 扩展加载失败: ${error instanceof Error ? error.message : String(error)}\n`
+      )
+      return 1
+    }
+  }
+
   const providerConfig = { baseUrl, apiKey }
   const provider = openaiCompatibleProvider(providerConfig)
   const models = createModels([provider])
@@ -267,29 +307,37 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   let turnCount = 0
   let maxTurnsStopped = false
 
+  // 只在 cli 层组合 beforeToolCall（护栏 + 扩展拦截），不改 agent 循环
+  const beforeToolCall =
+    maxTurns !== undefined || extensionRunner
+      ? async (ctx: BeforeToolCallContext) => {
+          if (maxTurns !== undefined && turnCount > maxTurns) {
+            maxTurnsStopped = true
+            return {
+              block: true,
+              terminate: true,
+              reason: `已达到最大工具轮数上限（--max-turns ${maxTurns}），工具未执行。请缩小任务范围或分步执行。`
+            }
+          }
+          if (extensionRunner) {
+            const blocked = await extensionRunner.runBeforeToolCall({
+              toolCallId: ctx.toolCall.id,
+              toolName: ctx.toolCall.name,
+              args: ctx.args
+            })
+            if (blocked) return blocked
+          }
+          return undefined
+        }
+      : undefined
+
   const session = new AgentSession({
     cwd,
     model,
     streamFn: (streamModel, context, options) => models.stream(streamModel, context, options),
     sessionManager: resolvedSessionManager,
-    agentOptions:
-      maxTurns !== undefined
-        ? {
-            // 只在 cli 层用现有钩子做护栏，不改 agent 循环：拦截工具并终止后续自动调用
-            beforeToolCall: async () => {
-              // 允许前 maxTurns 轮工具正常执行，第 maxTurns+1 次还想调工具时才刹车
-              if (turnCount > maxTurns) {
-                maxTurnsStopped = true
-                return {
-                  block: true,
-                  terminate: true,
-                  reason: `已达到最大回合数上限（--max-turns ${maxTurns}），工具未执行。请缩小任务范围或分步执行。`
-                }
-              }
-              return undefined
-            }
-          }
-        : undefined
+    tools: extensionRunner ? [...createTools(cwd), ...extensionRunner.getTools()] : undefined,
+    agentOptions: beforeToolCall ? { beforeToolCall } : undefined
   })
 
   const unsubscribeTurns = session.subscribe((event) => {
@@ -311,6 +359,17 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   process.on('SIGINT', onSigint)
 
   try {
+    if (wantsInteractive) {
+      const interactiveResult = await runInteractiveMode(session, {
+        ...(args.prompt !== undefined ? { initialPrompt: args.prompt } : {}),
+        extensionRunner,
+        onControllerReady: (controller) => {
+          refreshExtensionsUi = () => controller.refreshExtensions()
+        }
+      })
+      return interrupted ? 130 : interactiveResult.exitCode
+    }
+
     const result = await runPrintMode(session, {
       mode: args.mode,
       prompt: args.prompt!,
@@ -320,12 +379,13 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     if (interrupted) return 130
     if (maxTurnsStopped) {
       process.stderr.write(
-        `\n已达到 --max-turns 上限（${maxTurns} 个回合），已安全停止自动继续（非报错）。可缩小任务范围或拆分步骤续跑。\n`
+        `\n已达到 --max-turns 上限（${maxTurns} 个工具轮次），已安全停止自动继续（非报错）。可缩小任务范围或拆分步骤续跑。\n`
       )
       return 2
     }
     return result.exitCode
   } finally {
+    refreshExtensionsUi = undefined
     process.off('SIGINT', onSigint)
     unsubscribeTurns()
     session.dispose()
@@ -337,5 +397,5 @@ if (import.meta.main) {
     process.stderr.write(`Error: ${error instanceof Error ? error.message : String(error)}\n`)
     return 1
   })
-  process.exitCode = exitCode
+  process.exit(exitCode)
 }

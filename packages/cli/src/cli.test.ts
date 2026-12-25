@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from './cli.ts'
@@ -584,6 +592,83 @@ describe('CLI', () => {
     } finally {
       proc.kill('SIGKILL')
     }
+  })
+
+  test('auto-loads extensions from .kern/extensions and runs extension beforeToolCall hook', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    const extDir = join(projectDir, '.kern', 'extensions')
+    mkdirSync(extDir, { recursive: true })
+
+    writeFileSync(
+      join(extDir, 'guard.ts'),
+      `export default function guard(api) {
+  api.setStatus('guard', 'guard-on')
+  api.onBeforeToolCall((input) => {
+    if (input.toolName === 'bash') return { block: true, reason: '扩展禁止执行 bash' }
+  })
+}
+`
+    )
+
+    let calls = 0
+    const baseUrl = startMockServer(() => {
+      calls += 1
+      if (calls === 1) {
+        return sseResponse([
+          {
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'c1',
+                      type: 'function',
+                      function: { name: 'bash', arguments: '{"command":"echo hi"}' }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }
+        ])
+      }
+      return sseResponse([
+        { choices: [{ delta: { content: '已收到扩展拦截反馈' }, finish_reason: 'stop' }] }
+      ])
+    })
+
+    const result = await runCli(
+      [
+        '--interactive',
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '--cwd',
+        projectDir,
+        '-p',
+        '执行 bash'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+
+    // 非 TTY 下 --interactive 自动回落 print 文本模式，但扩展拦截钩子照常生效
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('已收到扩展拦截反馈')
+    expect(calls).toBe(2)
+
+    // 会话记录里应能看到扩展拦截的 reason 被回填给模型
+    const encodedDir = readdirSync(sessionDir)[0]!
+    const sessDir = join(sessionDir, encodedDir)
+    const files = readdirSync(sessDir).filter((f) => f.endsWith('.jsonl'))
+    const content = readFileSync(join(sessDir, files[0]!), 'utf8')
+    expect(content).toContain('扩展禁止执行 bash')
   })
 
   test('shows help and rejects invalid invocations', async () => {
