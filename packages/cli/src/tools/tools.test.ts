@@ -139,6 +139,14 @@ describe('bash tool', () => {
     })
   })
 
+  test('reports a clear working-directory error instead of posix_spawn ENOENT', async () => {
+    const missingCwd = '/tmp/kern-definitely-missing-cwd-dir-123456'
+    rmSync(missingCwd, { recursive: true, force: true })
+    const tool = createBashTool(missingCwd)
+
+    await expect(tool.execute('call_x', { command: 'echo hi' })).rejects.toThrow('工作目录不存在')
+  })
+
   test('reports stderr and non-zero exit codes', async () => {
     const cwd = makeTempDir()
     const tool = createBashTool(cwd)

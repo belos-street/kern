@@ -1,6 +1,6 @@
 /**
  * 非交互输出模式：print（只输出文本，错误到 stderr）与 json（每个 AgentEvent 一行 JSON）。
- * 对齐 PI 的 print / JSON 模式最小切片。
+ * 支持可选的思考流（--thinking，灰色输出）与工具执行摘要（--show-tools，写到 stderr 不污染正文）。
  */
 
 import type { AgentEvent } from '@kern/agent'
@@ -11,6 +11,12 @@ export type OutputMode = 'text' | 'json'
 export interface PrintModeOptions {
   mode: OutputMode
   prompt: string
+  /** text 模式下流式打印思考过程（thinking_delta） */
+  thinking?: boolean
+  /** text 模式下把工具调用摘要写到 stderr（stdout 仍保持干净的回答文本） */
+  showTools?: boolean
+  /** 是否启用 ANSI 颜色；默认取 process.stdout.isTTY，测试可显式注入 */
+  isTTY?: boolean
   stdout?: (chunk: string) => void
   stderr?: (chunk: string) => void
 }
@@ -30,6 +36,17 @@ export function toJsonEvent(event: AgentEvent): unknown {
   return { type: 'message_update', assistantMessageEvent: assistantEvent }
 }
 
+function formatToolPreview(args: unknown): string {
+  let text: string
+  try {
+    text = JSON.stringify(args) ?? ''
+  } catch {
+    text = String(args)
+  }
+  const singleLine = text.replace(/\s+/g, ' ')
+  return singleLine.length > 100 ? `${singleLine.slice(0, 100)}…` : singleLine
+}
+
 export async function runPrintMode(
   session: AgentSession,
   options: PrintModeOptions
@@ -45,19 +62,57 @@ export async function runPrintMode(
       process.stderr.write(chunk)
     })
 
+  const isTTY = options.isTTY ?? Boolean(process.stdout.isTTY)
+  const DIM = isTTY ? '\x1b[2m\x1b[90m' : ''
+  const RESET = isTTY ? '\x1b[0m' : ''
+
   let wroteText = false
+  let wroteThinking = false
+  let inThinking = false
   let errorMessage: string | undefined
+
+  const closeThinking = (): void => {
+    if (!inThinking) return
+    writeOut(`${RESET}\n\n`)
+    inThinking = false
+  }
 
   const unsubscribe = session.subscribe((event) => {
     if (options.mode === 'json') {
       writeOut(`${JSON.stringify(toJsonEvent(event))}\n`)
       return
     }
-    if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
-      writeOut(event.assistantMessageEvent.delta)
-      wroteText = true
+
+    if (event.type === 'message_update') {
+      const inner = event.assistantMessageEvent
+      if (inner.type === 'thinking_delta' && options.thinking) {
+        if (!inThinking) {
+          writeOut(`${wroteText || wroteThinking ? '\n\n' : ''}${DIM}▸ 思考过程\n`)
+          inThinking = true
+          wroteThinking = true
+        }
+        writeOut(inner.delta)
+        return
+      }
+      if (inner.type === 'text_delta') {
+        closeThinking()
+        writeOut(inner.delta)
+        wroteText = true
+        return
+      }
+    }
+
+    if (options.showTools && event.type === 'tool_execution_start') {
+      writeErr(`${DIM}▸ ${event.toolName} ${formatToolPreview(event.args)}${RESET}\n`)
       return
     }
+    if (options.showTools && event.type === 'tool_execution_end') {
+      const mark = event.isError ? '✗' : '✓'
+      const tail = event.isError ? ' (失败)' : ''
+      writeErr(`${mark} ${event.toolName} ${event.durationMs ?? 0}ms${tail}\n`)
+      return
+    }
+
     if (
       event.type === 'message_end' &&
       event.message.role === 'assistant' &&
@@ -75,6 +130,7 @@ export async function runPrintMode(
     unsubscribe()
   }
 
+  closeThinking()
   if (options.mode === 'text' && wroteText) writeOut('\n')
   if (errorMessage) writeErr(`Error: ${errorMessage}\n`)
   return { exitCode: errorMessage ? 1 : 0 }

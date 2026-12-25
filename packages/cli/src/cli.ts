@@ -4,6 +4,7 @@
  * 用法：kern -p "prompt" | kern --json "prompt" | kern --list-models --base-url http://localhost:1234/v1
  */
 
+import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createModels, openaiCompatibleModel, openaiCompatibleProvider } from '@kern/ai'
 import type { Model } from '@kern/ai'
@@ -22,7 +23,11 @@ interface CliArgs {
   apiKey?: string
   noApiKey: boolean
   listModels: boolean
+  thinking: boolean
+  showTools: boolean
   help: boolean
+  /** 用户显式传了 --json 或 --mode 时置 true，避免后面的 -p 把输出模式覆盖回 text */
+  modeExplicit?: boolean
 }
 
 const HELP_TEXT = `Kern — a minimal PI-style coding agent
@@ -33,9 +38,11 @@ Usage:
   kern --list-models            List models served by the OpenAI-compatible endpoint
 
 Options:
-  -p, --print               Print mode (default)
+  -p, --print               Print mode (default; does not override explicit --json/--mode)
   --json                    JSON event stream mode
   --mode <text|json>        Select output mode
+  --thinking                Stream thinking content in dim gray (text mode only)
+  --show-tools              Print tool call summaries to stderr (text mode only)
   --model <id>              Model id (default: $KERN_MODEL -> $DEFAULT_MODEL -> gpt-4o-mini)
   --base-url <url>          OpenAI-compatible base URL, include /v1 for local servers
                             (default: $KERN_BASE_URL -> $OPENAI_BASE_URL)
@@ -60,12 +67,22 @@ Examples:
   # 本地 LM Studio（默认 http://127.0.0.1:1234/v1）
   bun run cli --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key -p "你好"
 
+  # 本地模型 + 流式看思考过程与工具调用摘要
+  bun run cli --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key --thinking --show-tools -p "你好"
+
   # 本地 Ollama（OpenAI 兼容端点是 /v1）
   bun run cli --base-url http://127.0.0.1:11434/v1 --model llama3 --no-api-key -p "你好"
 `
 
 export function parseArgs(argv: string[]): CliArgs {
-  const args: CliArgs = { mode: 'text', noApiKey: false, listModels: false, help: false }
+  const args: CliArgs = {
+    mode: 'text',
+    noApiKey: false,
+    listModels: false,
+    thinking: false,
+    showTools: false,
+    help: false
+  }
   const positional: string[] = []
   let index = 0
 
@@ -89,10 +106,17 @@ export function parseArgs(argv: string[]): CliArgs {
         break
       case '-p':
       case '--print':
-        args.mode = 'text'
+        if (!args.modeExplicit) args.mode = 'text'
         break
       case '--json':
         args.mode = 'json'
+        args.modeExplicit = true
+        break
+      case '--thinking':
+        args.thinking = true
+        break
+      case '--show-tools':
+        args.showTools = true
         break
       case '--no-api-key':
         args.noApiKey = true
@@ -106,6 +130,7 @@ export function parseArgs(argv: string[]): CliArgs {
           throw new Error(`Invalid --mode "${value}"; expected "text" or "json"`)
         }
         args.mode = value
+        args.modeExplicit = true
         break
       }
       case '--cwd':
@@ -214,6 +239,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     : sessionManager
       ? sessionManager.header.cwd
       : process.cwd()
+  if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+    process.stderr.write(
+      `Error: 工作目录不存在或不是目录: ${cwd}\n请先用 mkdir -p 创建该目录，或用 --cwd 指定一个已存在的目录。\n`
+    )
+    return 1
+  }
   const resolvedSessionManager = sessionManager ?? SessionManager.create(cwd)
 
   const providerConfig = { baseUrl, apiKey }
@@ -228,7 +259,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   })
 
   try {
-    const result = await runPrintMode(session, { mode: args.mode, prompt: args.prompt! })
+    const result = await runPrintMode(session, {
+      mode: args.mode,
+      prompt: args.prompt!,
+      thinking: args.thinking,
+      showTools: args.showTools
+    })
     return result.exitCode
   } finally {
     session.dispose()

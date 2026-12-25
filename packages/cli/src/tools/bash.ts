@@ -1,3 +1,4 @@
+import { existsSync, statSync } from 'node:fs'
 import type { AgentTool } from '@kern/agent'
 
 export interface BashToolParams {
@@ -48,6 +49,12 @@ export function createBashTool(cwd: string): AgentTool<BashToolParams> {
     },
     async execute(_toolCallId, params, signal) {
       if (signal?.aborted) throw new Error('Operation aborted')
+      if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+        // 提前校验：避免底层 posix_spawn 报误导性的 "ENOENT ... posix_spawn 'bash'" 让模型误以为 bash 不存在
+        throw new Error(
+          `工作目录不存在或不是目录: ${cwd}（无法启动 bash，请先创建该目录或用正确路径调用）`
+        )
+      }
 
       const timeoutSeconds = params.timeout ?? DEFAULT_TIMEOUT_SECONDS
       if (!(timeoutSeconds > 0)) throw new Error(`timeout must be > 0, got ${timeoutSeconds}`)

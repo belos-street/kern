@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseArgs } from './cli.ts'
 
 const cliPath = join(import.meta.dir, 'cli.ts')
 
@@ -83,6 +84,16 @@ function findSessionFiles(sessionDir: string): string[] {
   }
   return files
 }
+
+describe('parseArgs precedence', () => {
+  test('explicit --json or --mode is not overridden by -p regardless of order', () => {
+    expect(parseArgs(['--json', '-p', 'hi']).mode).toBe('json')
+    expect(parseArgs(['-p', '--json', 'hi']).mode).toBe('json')
+    expect(parseArgs(['--mode', 'json', '--print', 'hi']).mode).toBe('json')
+    expect(parseArgs(['--json', '--mode', 'text', 'hi']).mode).toBe('text')
+    expect(parseArgs(['-p', 'hi']).mode).toBe('text')
+  })
+})
 
 describe('CLI', () => {
   test('--json runs a tool-calling task end-to-end and persists the session', async () => {
@@ -317,6 +328,120 @@ describe('CLI', () => {
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toBe('qwen/qwen4-35b-a3b\nmeta/other\n')
     expect(() => readdirSync(sessionDir)).toThrow()
+  })
+
+  test('user regression: --json followed by -p still emits JSONL events', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    const baseUrl = startMockServer(() =>
+      sseResponse([{ choices: [{ delta: { content: '正常回答' }, finish_reason: 'stop' }] }])
+    )
+
+    const result = await runCli(
+      [
+        '--json',
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '--cwd',
+        projectDir,
+        '-p',
+        '介绍项目'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+
+    expect(result.exitCode).toBe(0)
+    const lines = result.stdout.trim().split('\n')
+    const first = JSON.parse(lines[0]!) as { type: string }
+    const last = JSON.parse(lines.at(-1)!) as { type: string }
+    expect(first.type).toBe('agent_start')
+    expect(last.type).toBe('agent_end')
+  })
+
+  test('rejects nonexistent --cwd up front without creating session files', async () => {
+    const workDir = makeTempDir()
+    const sessionDir = join(workDir, 'sessions')
+    const missingCwd = join(workDir, 'never-created')
+
+    const result = await runCli(['--cwd', missingCwd, '-p', 'hi'], {
+      KERN_SESSION_DIR: sessionDir
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('工作目录不存在或不是目录')
+    expect(result.stderr).toContain(missingCwd)
+    expect(existsSync(sessionDir)).toBe(false)
+  })
+
+  test('print mode supports --thinking and --show-tools', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    let calls = 0
+    const baseUrl = startMockServer(() => {
+      calls += 1
+      if (calls === 1) {
+        return sseResponse([
+          { choices: [{ delta: { reasoning_content: '先想一步' } }] },
+          {
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'c1',
+                      type: 'function',
+                      function: { name: 'bash', arguments: '{"command":"echo hi"}' }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }
+        ])
+      }
+      return sseResponse([
+        { choices: [{ delta: { reasoning_content: '再想一步' } }] },
+        { choices: [{ delta: { content: '最终答案' }, finish_reason: 'stop' }] }
+      ])
+    })
+
+    const result = await runCli(
+      [
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '--cwd',
+        projectDir,
+        '--thinking',
+        '--show-tools',
+        '-p',
+        'do it'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('先想一步')
+    expect(result.stdout).toContain('再想一步')
+    expect(result.stdout).toContain('最终答案')
+    expect(result.stdout).toContain('▸ 思考过程')
+    expect(result.stderr).toContain('▸ bash')
+    expect(result.stderr).toContain('✓ bash')
   })
 
   test('shows help and rejects invalid invocations', async () => {

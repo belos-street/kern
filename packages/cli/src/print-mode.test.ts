@@ -135,6 +135,124 @@ describe('runPrintMode', () => {
     session.dispose()
   })
 
+  test('thinking option streams thinking content in plain text without ANSI when not a TTY', async () => {
+    const session = createSession([
+      {
+        content: [
+          { type: 'thinking', thinking: '让我先分析一下' },
+          { type: 'text', text: '答案是 42' }
+        ]
+      }
+    ])
+    const stdout: string[] = []
+
+    const result = await runPrintMode(session, {
+      mode: 'text',
+      prompt: 'hi',
+      thinking: true,
+      isTTY: false,
+      stdout: (chunk) => stdout.push(chunk),
+      stderr: () => {}
+    })
+
+    const out = stdout.join('')
+    expect(result.exitCode).toBe(0)
+    expect(out).toContain('▸ 思考过程')
+    expect(out).toContain('让我先分析一下')
+    expect(out).toContain('答案是 42')
+    expect(out.indexOf('让我先分析一下')).toBeLessThan(out.indexOf('答案是 42'))
+    expect(out.includes('\x1b')).toBe(false)
+    session.dispose()
+  })
+
+  test('thinking option uses ANSI dim gray on a TTY, and is off by default', async () => {
+    const session = createSession([
+      {
+        content: [
+          { type: 'thinking', thinking: '内部推理' },
+          { type: 'text', text: '正式回答' }
+        ]
+      }
+    ])
+    const withThinking: string[] = []
+    await runPrintMode(session, {
+      mode: 'text',
+      prompt: 'hi',
+      thinking: true,
+      isTTY: true,
+      stdout: (chunk) => withThinking.push(chunk),
+      stderr: () => {}
+    })
+    const colored = withThinking.join('')
+    expect(colored).toContain('\x1b[2m')
+    expect(colored).toContain('内部推理')
+    expect(colored).toContain('\x1b[0m')
+
+    const second = createSession([
+      {
+        content: [
+          { type: 'thinking', thinking: '不想打印我' },
+          { type: 'text', text: '只输出这句' }
+        ]
+      }
+    ])
+    const defaultOut: string[] = []
+    await runPrintMode(second, {
+      mode: 'text',
+      prompt: 'hi',
+      isTTY: true,
+      stdout: (chunk) => defaultOut.push(chunk),
+      stderr: () => {}
+    })
+    expect(defaultOut.join('')).toBe('只输出这句\n')
+    session.dispose()
+    second.dispose()
+  })
+
+  test('showTools writes tool summaries to stderr while keeping stdout clean', async () => {
+    const echoTool: AgentTool<{ value: string }> = {
+      name: 'echo',
+      label: 'Echo',
+      description: 'Echo',
+      parameters: {
+        type: 'object',
+        properties: { value: { type: 'string' } },
+        required: ['value']
+      },
+      execute: async (_id, params) => ({
+        content: [{ type: 'text', text: params.value }],
+        details: undefined
+      })
+    }
+    const session = createSession(
+      [
+        {
+          content: [{ type: 'toolCall', id: 't1', name: 'echo', arguments: { value: 'abc' } }]
+        },
+        { content: [{ type: 'text', text: '工具跑完了' }] }
+      ],
+      [echoTool]
+    )
+    const stdout: string[] = []
+    const stderr: string[] = []
+
+    await runPrintMode(session, {
+      mode: 'text',
+      prompt: 'go',
+      showTools: true,
+      isTTY: false,
+      stdout: (chunk) => stdout.push(chunk),
+      stderr: (chunk) => stderr.push(chunk)
+    })
+
+    expect(stdout.join('')).toBe('工具跑完了\n')
+    const err = stderr.join('')
+    expect(err).toContain('▸ echo')
+    expect(err).toContain('abc')
+    expect(err).toContain('✓ echo')
+    session.dispose()
+  })
+
   test('toJsonEvent strips cumulative partial snapshots only from message updates', () => {
     const start = {
       type: 'agent_start' as const
