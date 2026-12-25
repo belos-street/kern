@@ -1,0 +1,215 @@
+# 架构说明
+
+本文记录 Kern v0.2 的层间契约、关键机制与设计取舍。目标是逐个文件对照 PI（`packages/ai`、`packages/agent`、`packages/coding-agent`），便于模仿学习。
+
+## 1. 分层与依赖方向
+
+```
+@kern/cli  (harness：会话 / 工具 / prompt / 输出模式)
+    ↓ 只依赖 @kern/agent 与 @kern/ai
+@kern/agent  (状态与循环：Agent / agentLoop / AgentEvent)
+    ↓ 只依赖 @kern/ai
+@kern/ai  (LLM 边界：类型 / 事件流 / Provider / 校验)
+    ↓
+外部 HTTP（OpenAI-compatible）
+```
+
+规约：
+
+- `ai` 不知道 agent、会话、工具执行。
+- `agent` 不知道会话文件、system prompt 构造、输出模式；它只驱动 `AgentMessage[]` 与 `AgentTool[]`。
+- `cli` 负责产品层拼装：把 `Agent`、`SessionManager`、内置工具、system prompt 与输出模式组合成 `AgentSession`。
+- 每层都可以独立 import 使用：`Models.complete()` 可直接调模型；`Agent` 可脱离 CLI 单独使用；`AgentSession` 可当 SDK。
+
+## 2. `@kern/ai` 契约
+
+### 2.1 消息与内容块（`src/types.ts`）
+
+- 内容块：`TextContent`、`ThinkingContent`、`ToolCall { id, name, arguments, argumentsError? }`。
+- 消息：`SystemMessage` / `UserMessage` / `AssistantMessage` / `ToolResultMessage`。
+- `AssistantMessage` 带 `api` / `provider` / `model` / `usage` / `stopReason` / `errorMessage?` / `durationMs?`，与 PI 一致，便于消息自描述。
+- `Tool.parameters` 是 JSON Schema（唯一真源），不引入 Zod 或 schema builder。
+- `Context`：`{ systemPrompt?, messages, tools? }`。这是 v0.1 的刻意简化：PI 会把 prompt 分段与工具声明写进 transcript 的 system message，本仓库先用独立字段，等做 compaction / 分支时再演进。
+
+### 2.2 流式事件协议（`src/types.ts` + `src/event-stream.ts`）
+
+`AssistantMessageEvent` 是 Provider 与 Agent 之间的唯一协议：
+
+```
+start (partial)
+  ├─ thinking_start → thinking_delta* → thinking_end
+  ├─ text_start     → text_delta*     → text_end
+  └─ toolcall_start → toolcall_delta* → toolcall_end
+done (reason: stop | length | toolUse, message)
+```
+
+- 请求失败或中止时可直接以 `error` 结束（`reason: error | aborted`，`error: AssistantMessage`），也可在 `start` 之后以 `error` 结束。
+- `partial` 是「进行中的响应」共享对象：`text_start` 时文本为空，只通过 `*_delta` 增长，最终由 `*_end` 给出完整内容。
+- `EventStream<T, R>`：队列 + 等待者双缓冲，`push` / `end` / `[Symbol.asyncIterator]` / `result()`。消费方可以晚于生产者开始迭代，也能随时 `await stream.result()`。
+- `AssistantMessageEventStream` 在 `done` / `error` 时给最终消息补 `durationMs`（消息时间戳早于流创建时间时不补，兼容转发响应）。
+- Provider 契约：**永不 throw**，失败编码进事件流；`Models.stream()` 对未注册 Provider 返回 `error` 流。
+
+### 2.3 校验（`src/validation.ts`）
+
+`validateToolArguments(tool, toolCall)`：
+
+- 支持 JSON Schema 子集：`type`（含数组联合与 `integer`）、`properties`、`required`、`items`、`enum`、`additionalProperties: false`。
+- 路径格式与 PI 对齐：根为 `root`，嵌套用点号（如 `edits.0.oldText`）。
+- 校验前 `structuredClone` 参数，防止工具修改 transcript 里的原始调用块。
+- 严格类型、不做类型转换（PI 的 pi-schema 会把 `"42"` 转成 `42`，这里故意不抄，保持最小实现）。
+- `ToolCall.argumentsError`（流式 JSON 解析失败）直接变成可读错误。
+
+### 2.4 Provider（`src/providers/`）
+
+`openai-compatible.ts`：
+
+- 请求：`POST {baseUrl}/chat/completions`，`stream: true`、`stream_options: { include_usage: true }`，`messages` 由 `systemPrompt` + 上下文消息转换而来。
+- 消息转换：assistant 的 `toolCall` 块 → `tool_calls`；`toolResult` → `role: "tool"`；错误 / 中止或只有 thinking 的助手消息跳过（没有可回放内容）。
+- 流解析：逐行读 SSE `data:`，到 `[DONE]` 结束；`finish_reason` 映射 `stop` / `length` / `tool_calls` / `content_filter`；`usage` 在带 `usage` 的 chunk 上取。
+- `delta.reasoning_content` 或 `delta.reasoning` → thinking 块；`delta.content` → text 块；`delta.tool_calls` 按 `index` 累积参数。
+- 参数增量：每个 delta 尝试 `JSON.parse`，成功就更新 `partial` 里的 `arguments`；结束时仍不合法则 `arguments: {}` + `argumentsError`。
+- 有工具调用且 `finish_reason` 为 `stop` 时归一为 `toolUse`；没有 `finish_reason` 就结束的流按错误处理。
+- 中止：`AbortSignal` 传入 `fetch`，捕获 `AbortError` / 已 abort 状态 → `error` 事件（`stopReason: "aborted"`）。
+- 鉴权：`options.apiKey` → `config.apiKey` → `OPENAI_API_KEY`；没有 key 时不发 `Authorization`（兼容本地 Ollama 等）。
+
+`faux.ts`：按顺序消费 `FauxResponse[]`（或函数），逐块发标准事件；支持 `delayMs`（abort / steering 时序测试）、`chunkSize`、错误与 usage。
+
+## 3. `@kern/agent` 契约
+
+### 3.1 类型（`src/types.ts`）
+
+- `AgentMessage = Message | CustomAgentMessages[keyof CustomAgentMessages]`，应用可通过声明合并注入自定义消息（如 UI 通知）；`convertToLlm` 负责在调用模型前过滤 / 转换。
+- `AgentTool<TParams, TDetails>`：`name` / `label` / `description` / `parameters`（JSON Schema）/ `execute(toolCallId, params, signal, onUpdate)` / `executionMode`。默认 `TParams = object`，具体工具声明自己的参数类型，在 harness 里可直接放进 `AgentTool[]`。
+- `AgentToolResult`：`content`（回填模型）、`details`（给 UI / 日志）、`isError?`、`terminate?`。
+- `AgentLoopConfig`：`model`、`convertToLlm`、`transformContext?`、`getApiKey?`、`beforeToolCall?`、`afterToolCall?`、`toolExecution?`、`getSteeringMessages?`、`getFollowUpMessages?`。
+- `AgentEvent`：`agent_start` / `agent_end`、`turn_start` / `turn_end`、`message_start` / `message_update` / `message_end`、`tool_execution_start` / `tool_execution_update` / `tool_execution_end`。
+- 刻意没有 `finishTurn` / `prepareRequest` / `prepareNextTurn`（PI 用来接入 compaction / 动态 prompt）；等 M4 有 compaction 需求再按需补。
+
+### 3.2 Agent Loop（`src/agent-loop.ts`）
+
+主循环结构（与 PI 一致）：
+
+```
+agent_start → turn_start → prompt 消息 message_start/end
+loop outer（followUp）:
+  loop inner（工具调用 / steering）:
+    若非首轮: turn_start
+    注入 pending 消息（message_start/end）
+    streamAssistantResponse:
+      transformContext → convertToLlm → 快照 Context → streamFn
+      将 Provider 增量事件转成 message_start / message_update（message_update 带 assistantMessageEvent）
+    stopReason 为 error/aborted → turn_end（空工具结果）→ agent_end，返回
+    执行工具（若有）→ 追加 toolResult 消息 → turn_end
+    pending = getSteeringMessages()
+  followUps = getFollowUpMessages()，有则回到 inner
+agent_end
+```
+
+工具执行细节：
+
+- 顺序判定：`config.toolExecution === "sequential"`，或批次里任意工具的 `executionMode === "sequential"` → 串行；否则并行。
+- 并行模式：先按源顺序逐个 `tool_execution_start` + 预检（找工具、校验参数、`beforeToolCall`）；可立即得出结果的（未找到 / 参数非法 / 被 block）当场 `tool_execution_end`；其余并发执行，`tool_execution_end` 按完成顺序发射，但 `toolResult` 消息与 `turn_end.toolResults` 仍按助手消息里的源顺序。
+- 钩子时序：`tool_execution_start` → 参数校验 → `beforeToolCall`（可 `block`，其 `reason` 作为错误结果文本，可带 `terminate`）→ `execute`（`onUpdate` 触发 `tool_execution_update`，并在 `tool_execution_end` 前 flush）→ `afterToolCall`（按字段覆盖 `content` / `details` / `isError` / `terminate`）→ `tool_execution_end` → `toolResult` 消息事件。
+- 错误处理：工具抛错 / 返回 `isError: true` 都转成 `isError` 的 `toolResult`；`beforeToolCall` 也包在 try/catch 内，参数校验失败不会中断循环。
+- `terminate` 规则：本批**所有**最终结果的 `terminate === true` 时跳过下一轮自动模型调用。
+- `length` 截断：助手消息带工具调用但 `stopReason === "length"` 时，全部工具都不执行，逐个回填「参数可能被截断，请重发」的错误结果。
+- `streamAssistantResponse` 会把 `llmMessages` 与 `tools` 做一次浅拷贝快照，避免 Provider 持有的上下文引用被后续消息追加污染。
+- 与 PI 的差异：没有 `declareToolChanges`（system message 里的工具增量声明），因为 v0.1 的 prompt / 工具不在 transcript 里。
+
+### 3.3 Agent 类（`src/agent.ts`）
+
+- 内部状态：`systemPrompt`、`model`、`tools`、`messages`（赋值时拷贝数组）、`isStreaming`、`streamingMessage`、`pendingToolCalls`、`errorMessage`。
+- `subscribe(listener)`：按注册顺序 `await` 监听器；`agent_end` 监听器完成前 `waitForIdle()` 不返回（`isStreaming` 也保持 true）。
+- `prompt()`：忙时抛错，提示用 `steer()` / `followUp()`；字符串 prompt 转成 `{ role: "user", content: [{ type: "text", text }], timestamp }`。
+- `continue()`：末尾是 assistant 时，先消费 steering 队列，再消费 followUp 队列（等价于带队列消息的继续），否则抛错；末尾是 user / toolResult 时走 `runAgentLoopContinue`。
+- `steer()` / `followUp()`：分别进 `PendingMessageQueue`，支持 `all` 与 `one-at-a-time`（默认）两种出队模式；`peekQueuedMessages()` 预览下一次将被注入的消息。
+- `abort()`：中止当前 `AbortController`；循环收到 aborted 响应后把该助手消息记入 `messages` 与 `state.errorMessage`。
+- 运行期异常（如 `streamFn` 同步抛错）：`handleRunFailure` 合成一条 `stopReason: "error"` 的助手消息，并补发 `message_start/end`、`turn_end`、`agent_end`，保证订阅者看到完整生命周期。
+- `reset()`：清空 messages / 队列 / 运行标志，保留 prompt / model / tools。
+
+## 4. `@kern/cli` 契约
+
+### 4.1 SessionManager（`src/session-manager.ts`）
+
+JSONL 文件结构：
+
+```
+{"type":"session","version":1,"id":uuid,"timestamp":ISO,"cwd":"/project"}
+{"type":"message","id":"8位hex","parentId":null|id,"timestamp":ISO,"message":AgentMessage}
+```
+
+- `create(cwd, { dir?, id? })`：写入 header，路径 `dir/<encoded-cwd>/<fileTimestamp>_<id>.jsonl`；`encoded-cwd` 去前导分隔符并把 `/ \ :` 换成 `-`（与 PI 规则一致）。
+- `open(path)`：校验 header 与 entry；按文件顺序重放，`leafId` 指向最后一条。
+- 内存接口：`getBranch(leafId)`、`buildMessages()`、`setLeaf(id)`；`appendMessage(message)` 以当前叶子为父节点追加并同步落盘。
+- `SessionEntry` 目前是只有 `message` 的单成员联合；PI 的 `compaction` / `branch_summary` / `model_change` / `custom` 等后续在联合类型上扩展，读取旧文件时未知 `type` 会显式报错。
+- 写入路径用同步 `appendFileSync`：v0.1 每次只追加一条小 entry，简单且不会出现写入乱序。
+
+### 4.2 工具（`src/tools/`）
+
+所有工具接收 `cwd` 工厂化，相对路径相对 `cwd` 解析（`resolveToolPath`）；失败通过 `throw` 交给 Agent Loop 转成错误结果。
+
+| 工具 | 参数 | 行为 |
+| --- | --- | --- |
+| `read` | `path`, `offset?`, `limit?` | 带行号读取（`行号\t内容`）；默认 2000 行、单行超 2000 字符截断；越界 / 空文件给出提示文本 |
+| `write` | `path`, `content` | 自动建父目录并覆盖写入 |
+| `edit` | `path`, `oldText`, `newText`, `replaceAll?` | 精确字符串替换；`oldText` 必须唯一（否则需 `replaceAll: true`）；用 `replace(fn)` / `split-join` 避免 `$` 替换语义 |
+| `bash` | `command`, `timeout?`（秒） | `bash -c` 在 `cwd` 执行；捕获 stdout / stderr / exit code；默认 120s 超时，可被 `AbortSignal` kill；输出超 30k 字符截断；非零退出 / 超时 / 中止 `isError: true` |
+
+### 4.3 System Prompt（`src/system-prompt.ts`）
+
+- 固定基础规则按启用的工具名条件生成（例如有 `bash` 才提示用它跑命令 / 测试）。
+- `Available tools:` 列出工具名与描述首行。
+- `<cwd>...</cwd>` 与 `AGENTS.md`（只读 cwd 下这一份，`<project_instructions path="...">` 包裹；可由 `contextFiles` 覆盖）。
+
+### 4.4 AgentSession（`src/agent-session.ts`）
+
+- 构造时：`SessionManager`（默认新建）→ `tools`（默认 `createTools(cwd)`）→ `systemPrompt`（默认 `buildSystemPrompt`）→ 用 `sessionManager.buildMessages()` 作为 `Agent.initialState.messages`（恢复会话）。
+- 监听 `Agent` 事件：`message_end` 时把消息追加进会话，但 `stopReason` 为 `error` / `aborted` 的助手消息不落盘，避免恢复时把失败响应回放给模型。
+- 转发 `prompt` / `abort` / `waitForIdle` / `subscribe`，暴露 `agent`、`sessionManager`、`messages`、`model`；`dispose()` 中止运行并取消订阅。
+
+### 4.5 输出模式与 CLI（`src/print-mode.ts` + `src/cli.ts`）
+
+- `text`：把 `message_update` 里的 `text_delta` 直接写到 stdout，结束后补换行；出现错误时往 stderr 写 `Error: ...` 并返回退出码 1。
+- `json`：每个 `AgentEvent` 一行 JSON；`message_update` 会剥掉 cumulative `partial` 快照，只保留 `assistantMessageEvent`（对齐 PI JSON 模式减少体积的做法）。
+- `cli.ts`：手写参数解析（无依赖），支持 `-p` / `--json` / `--mode` / `--model` / `--base-url` / `--api-key` / `--cwd` / `--session` / `--help`；`--session` 时默认沿用会话 header 里的 `cwd`。
+
+## 5. 设计决策记录
+
+| 决策 | 选择 | 原因 |
+| --- | --- | --- |
+| 事件流实现 | `EventStream`（队列 + `result()`）而非裸 `AsyncGenerator` | 消费者可随时开始消费、可 `await result()`；Provider 异步生产时无需消费者先就位；与 PI 逐行对齐 |
+| prompt / tools 位置 | `Context` 独立字段 | v0.1 减少 system message 重放与增量声明复杂度；工具清单 / prompt 变化暂不持久化，等 compaction 再引入 |
+| 工具参数真源 | JSON Schema + 手写子集校验 | 与 Provider 协议一致；零依赖；严格校验让模型自己修正参数 |
+| 工具并发 | 预检串行、执行并发、结果消息按源顺序 | `beforeToolCall` 看到稳定的上下文；落盘顺序可重放；UI 能按完成顺序实时展示 |
+| 取消 | 全链路 `AbortSignal` | Provider fetch / 工具子进程 / Agent 循环统一取消；abort 也走正常 `error` 事件与生命周期 |
+| 会话格式 | JSONL + `id/parentId` | 与 PI session v3 兼容的最小字段集；后续树形分支 / fork 不需要迁移格式 |
+| 持久化时机 | AgentSession 监听 `message_end` 同步追加 | 消息是唯一事实来源；流式中间态不落盘；恢复时直接回灌消息 |
+| 错误响应持久化 | 不落盘 error/aborted 助手消息 | 恢复会话时避免把失败 / 半截响应重新发给模型 |
+| 依赖 | 零运行时依赖 | 极简学习项目，HTTP / SSE / JSON Schema 校验均手写，方便对照 PI 的复杂度从哪里来 |
+
+## 6. PI 源码对照表
+
+| PI | Kern |
+| --- | --- |
+| `packages/ai/src/types.ts` | `packages/ai/src/types.ts` |
+| `packages/ai/src/utils/event-stream.ts` | `packages/ai/src/event-stream.ts` |
+| `packages/ai/src/utils/validation.ts` | `packages/ai/src/validation.ts` |
+| `packages/ai/src/models.ts` | `packages/ai/src/models.ts` |
+| `packages/ai/src/api/openai-completions.ts` | `packages/ai/src/providers/openai-compatible.ts` |
+| `packages/ai/src/providers/faux.ts` | `packages/ai/src/providers/faux.ts` |
+| `packages/agent/src/types.ts` | `packages/agent/src/types.ts` |
+| `packages/agent/src/agent-loop.ts` | `packages/agent/src/agent-loop.ts` |
+| `packages/agent/src/agent.ts` | `packages/agent/src/agent.ts` |
+| `packages/coding-agent/src/core/session-manager.ts` | `packages/cli/src/session-manager.ts` |
+| `packages/coding-agent/src/core/agent-session.ts` | `packages/cli/src/agent-session.ts` |
+| `packages/coding-agent/src/core/system-prompt.ts` | `packages/cli/src/system-prompt.ts` |
+| `packages/coding-agent/src/core/tools/{read,write,edit,bash}.ts` | `packages/cli/src/tools/{read,write,edit,bash}.ts` |
+| `packages/coding-agent/src/modes/print-mode.ts` | `packages/cli/src/print-mode.ts` |
+
+## 7. 后续演进方向
+
+1. **Compaction**：给 `SessionEntry` 加 `compaction { summary, firstKeptEntryId, tokensBefore }`，`buildMessages` 按 PI 规则截断旧消息；`Agent` 补 `transformContext` 实现自动压缩。
+2. **树形分支**：`SessionManager` 已支持 `setLeaf` / `getBranch`；补 fork / clone / branch_summary 与 CLI `--continue` / `--resume`。
+3. **Skills / prompt templates / extensions**：按 PI 的资源加载模型引入；extensions 挂在生命周期事件上，不进 agent loop。
+4. **TUI / 交互模式**：消费同一套 `AgentEvent` 做增量渲染。
+5. **第二 Provider**：Anthropic Messages 适配器验证 `AssistantMessageEvent` 抽象是否真的 provider-neutral。
