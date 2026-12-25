@@ -1,0 +1,11 @@
+{
+  "name": "@kern/ai",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

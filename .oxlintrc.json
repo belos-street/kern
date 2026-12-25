@@ -19,5 +19,5 @@
     "no-await-in-loop": "off",
     "no-underscore-dangle": "off"
   },
-  "ignorePatterns": ["node_modules", "dist", "build", "coverage", ".kern", "spikes"]
+  "ignorePatterns": ["node_modules", "dist", "build", "coverage", ".kern"]
 }

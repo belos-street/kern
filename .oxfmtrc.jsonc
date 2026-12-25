@@ -17,5 +17,5 @@
   "tabWidth": 2,
   "trailingComma": "none",
   "useTabs": false,
-  "ignorePatterns": ["node_modules", "dist", "build", "coverage", ".kern", "spikes", "**/*.md"]
+  "ignorePatterns": ["node_modules", "dist", "build", "coverage", ".kern", "**/*.md"]
 }

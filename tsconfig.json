@@ -11,7 +11,9 @@
     // Bundler mode
     "moduleResolution": "bundler",
     "paths": {
-      "@/*": ["./src/*"]
+      "@kern/ai": ["./packages/ai/src/index.ts"],
+      "@kern/agent": ["./packages/agent/src/index.ts"],
+      "@kern/cli": ["./packages/cli/src/index.ts"]
     },
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
@@ -30,6 +32,6 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["src", "examples", "scripts"],
-  "exclude": ["node_modules", "spikes", "demo"]
+  "include": ["packages"],
+  "exclude": ["node_modules"]
 }
