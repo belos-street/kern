@@ -57,10 +57,14 @@ function startMockServer(onRequest: (request: MockRequest) => Response): string 
 }
 
 async function runCli(argv: string[], env: Record<string, string | undefined> = {}) {
+  const mergedEnv: Record<string, string> = {}
+  for (const [key, value] of Object.entries({ ...process.env, ...env })) {
+    if (value !== undefined) mergedEnv[key] = value
+  }
   const proc = Bun.spawn(['bun', cliPath, ...argv], {
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { ...process.env, ...env }
+    env: mergedEnv
   })
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
@@ -245,6 +249,74 @@ describe('CLI', () => {
       'assistant',
       'user'
     ])
+  })
+
+  test('local server mode supports DEFAULT_MODEL from .env and --no-api-key', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    const seenAuth: Array<string | null> = []
+    const seenModels: string[] = []
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        seenAuth.push(request.headers.get('authorization'))
+        const body = (await request.json()) as { model: string }
+        seenModels.push(body.model)
+        return sseResponse([
+          { choices: [{ delta: { content: 'local ok' } }] },
+          { choices: [{ delta: {}, finish_reason: 'stop' }] }
+        ])
+      }
+    })
+    activeServer = server
+    const baseUrl = `http://127.0.0.1:${server.port}/v1`
+
+    // .env 里仍有云端 OPENAI_API_KEY，但连本地时指定 --no-api-key 就不应带 Authorization。
+    const result = await runCli(
+      ['--base-url', baseUrl, '--no-api-key', '--cwd', projectDir, '-p', 'ping'],
+      {
+        KERN_SESSION_DIR: sessionDir,
+        KERN_MODEL: undefined,
+        DEFAULT_MODEL: 'qwen/qwen4-35b-a3b',
+        OPENAI_API_KEY: 'cloud-secret'
+      }
+    )
+
+    expect(result.stderr).toBe('')
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toBe('local ok\n')
+    expect(seenAuth).toEqual([null])
+    expect(seenModels).toEqual(['qwen/qwen4-35b-a3b'])
+  })
+
+  test('--list-models queries the endpoint without creating a session file', async () => {
+    const workDir = makeTempDir()
+    const sessionDir = join(workDir, 'sessions')
+    const server = Bun.serve({
+      port: 0,
+      fetch() {
+        return new Response(
+          JSON.stringify({
+            object: 'list',
+            data: [{ id: 'qwen/qwen4-35b-a3b' }, { id: 'meta/other' }]
+          }),
+          { headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+    })
+    activeServer = server
+    const baseUrl = `http://127.0.0.1:${server.port}/v1`
+
+    const result = await runCli(['--list-models', '--base-url', baseUrl, '--no-api-key'], {
+      KERN_SESSION_DIR: sessionDir
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toBe('qwen/qwen4-35b-a3b\nmeta/other\n')
+    expect(() => readdirSync(sessionDir)).toThrow()
   })
 
   test('shows help and rejects invalid invocations', async () => {

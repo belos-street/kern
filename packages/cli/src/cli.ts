@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 /**
- * Kern CLI（最小 harness）：目前只提供非交互的 print / JSON 模式。
- * 用法：kern -p "prompt" | kern --json "prompt" [options]
+ * Kern CLI（最小 harness）：目前只提供非交互的 print / JSON 模式与本地模型查询。
+ * 用法：kern -p "prompt" | kern --json "prompt" | kern --list-models --base-url http://localhost:1234/v1
  */
 
 import { resolve } from 'node:path'
 import { createModels, openaiCompatibleModel, openaiCompatibleProvider } from '@kern/ai'
 import type { Model } from '@kern/ai'
 import { AgentSession } from './agent-session.ts'
+import { loadEnvFiles } from './env.ts'
 import { runPrintMode, type OutputMode } from './print-mode.ts'
 import { SessionManager } from './session-manager.ts'
 
@@ -19,6 +20,8 @@ interface CliArgs {
   model?: string
   baseUrl?: string
   apiKey?: string
+  noApiKey: boolean
+  listModels: boolean
   help: boolean
 }
 
@@ -27,27 +30,42 @@ const HELP_TEXT = `Kern — a minimal PI-style coding agent
 Usage:
   kern -p "<prompt>"            Run one prompt and print the final text
   kern --json "<prompt>"        Run one prompt and print agent events as JSONL
+  kern --list-models            List models served by the OpenAI-compatible endpoint
 
 Options:
   -p, --print               Print mode (default)
   --json                    JSON event stream mode
   --mode <text|json>        Select output mode
-  --model <id>              Model id (default: $KERN_MODEL or gpt-4o-mini)
-  --base-url <url>          OpenAI-compatible endpoint (default: $OPENAI_BASE_URL)
-  --api-key <key>           API key (default: $OPENAI_API_KEY)
+  --model <id>              Model id (default: $KERN_MODEL -> $DEFAULT_MODEL -> gpt-4o-mini)
+  --base-url <url>          OpenAI-compatible base URL, include /v1 for local servers
+                            (default: $KERN_BASE_URL -> $OPENAI_BASE_URL)
+  --api-key <key>           API key (default: $KERN_API_KEY -> $OPENAI_API_KEY)
+  --no-api-key              Do not send Authorization header (for localhost models)
+  --list-models             Query GET {base-url}/models and exit
   --cwd <dir>               Working directory (default: current directory)
   --session <file>          Resume an existing session JSONL file
   -h, --help                Show this help
 
 Environment:
+  .env / .env.local         Loaded automatically (shell env vars take precedence)
   OPENAI_API_KEY / KERN_API_KEY
   OPENAI_BASE_URL / KERN_BASE_URL
-  KERN_MODEL
+  KERN_MODEL / DEFAULT_MODEL
   KERN_SESSION_DIR          Override ~/.kern/sessions
+
+Examples:
+  # DeepSeek（用 .env 里的 DEFAULT_MODEL）
+  bun run cli -p "用一句话介绍当前目录"
+
+  # 本地 LM Studio（默认 http://127.0.0.1:1234/v1）
+  bun run cli --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key -p "你好"
+
+  # 本地 Ollama（OpenAI 兼容端点是 /v1）
+  bun run cli --base-url http://127.0.0.1:11434/v1 --model llama3 --no-api-key -p "你好"
 `
 
 export function parseArgs(argv: string[]): CliArgs {
-  const args: CliArgs = { mode: 'text', help: false }
+  const args: CliArgs = { mode: 'text', noApiKey: false, listModels: false, help: false }
   const positional: string[] = []
   let index = 0
 
@@ -75,6 +93,12 @@ export function parseArgs(argv: string[]): CliArgs {
         break
       case '--json':
         args.mode = 'json'
+        break
+      case '--no-api-key':
+        args.noApiKey = true
+        break
+      case '--list-models':
+        args.listModels = true
         break
       case '--mode': {
         const value = takeValue(token)
@@ -114,7 +138,42 @@ export function parseArgs(argv: string[]): CliArgs {
   return args
 }
 
+async function listModels(baseUrl: string, apiKey: string): Promise<number> {
+  const root = baseUrl.replace(/\/+$/, '')
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+
+  try {
+    const response = await fetch(`${root}/models`, { headers })
+    if (!response.ok) {
+      const text = await response.text().catch(() => '')
+      process.stderr.write(
+        `Error: failed to list models (HTTP ${response.status})${text ? `: ${text.slice(0, 300)}` : ''}\n`
+      )
+      return 1
+    }
+    const payload = (await response.json()) as { data?: unknown }
+    if (!Array.isArray(payload.data)) {
+      process.stderr.write('Error: unexpected /models response (expected { "data": [...] })\n')
+      return 1
+    }
+    for (const item of payload.data) {
+      if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
+        process.stdout.write(`${(item as { id: string }).id}\n`)
+      }
+    }
+    return 0
+  } catch (error) {
+    process.stderr.write(
+      `Error: cannot reach ${root}/models (${error instanceof Error ? error.message : String(error)})\n`
+    )
+    return 1
+  }
+}
+
 export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
+  loadEnvFiles()
+
   let args: CliArgs
   try {
     args = parseArgs(argv)
@@ -129,9 +188,24 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     process.stdout.write(HELP_TEXT)
     return 0
   }
-  if (!args.prompt) {
+  if (!args.prompt && !args.listModels) {
     process.stderr.write(`${HELP_TEXT}`)
     return 1
+  }
+
+  const modelId = args.model ?? process.env.KERN_MODEL ?? process.env.DEFAULT_MODEL ?? 'gpt-4o-mini'
+  const baseUrl =
+    args.baseUrl ??
+    process.env.KERN_BASE_URL ??
+    process.env.OPENAI_BASE_URL ??
+    'https://api.openai.com/v1'
+  // 传空字符串可阻断 openai-compatible 内部对 OPENAI_API_KEY 的兜底读取。
+  const apiKey = args.noApiKey
+    ? ''
+    : (args.apiKey ?? process.env.KERN_API_KEY ?? process.env.OPENAI_API_KEY ?? '')
+
+  if (args.listModels) {
+    return listModels(baseUrl, apiKey)
   }
 
   const sessionManager = args.session ? SessionManager.open(resolve(args.session)) : undefined
@@ -141,14 +215,6 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       ? sessionManager.header.cwd
       : process.cwd()
   const resolvedSessionManager = sessionManager ?? SessionManager.create(cwd)
-
-  const modelId = args.model ?? process.env.KERN_MODEL ?? 'gpt-4o-mini'
-  const baseUrl =
-    args.baseUrl ??
-    process.env.KERN_BASE_URL ??
-    process.env.OPENAI_BASE_URL ??
-    'https://api.openai.com/v1'
-  const apiKey = args.apiKey ?? process.env.KERN_API_KEY ?? process.env.OPENAI_API_KEY
 
   const providerConfig = { baseUrl, apiKey }
   const provider = openaiCompatibleProvider(providerConfig)
@@ -162,7 +228,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   })
 
   try {
-    const result = await runPrintMode(session, { mode: args.mode, prompt: args.prompt })
+    const result = await runPrintMode(session, { mode: args.mode, prompt: args.prompt! })
     return result.exitCode
   } finally {
     session.dispose()
