@@ -1,0 +1,267 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const cliPath = join(import.meta.dir, 'cli.ts')
+
+const tempDirs: string[] = []
+let activeServer: ReturnType<typeof Bun.serve> | undefined
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'kern-cli-'))
+  tempDirs.push(dir)
+  return dir
+}
+
+afterEach(() => {
+  activeServer?.stop(true)
+  activeServer = undefined
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true })
+  }
+})
+
+function sseResponse(chunks: unknown[]): Response {
+  const encoder = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
+      }
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+      controller.close()
+    }
+  })
+  return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+interface MockRequest {
+  body: {
+    model: string
+    messages: Array<{ role: string; content?: string | null; tool_calls?: unknown[] }>
+    tools?: Array<{ function: { name: string } }>
+  }
+}
+
+function startMockServer(onRequest: (request: MockRequest) => Response): string {
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const body = (await request.json()) as MockRequest['body']
+      return onRequest({ body })
+    }
+  })
+  activeServer = server
+  return `http://127.0.0.1:${server.port}/v1`
+}
+
+async function runCli(argv: string[], env: Record<string, string | undefined> = {}) {
+  const proc = Bun.spawn(['bun', cliPath, ...argv], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env: { ...process.env, ...env }
+  })
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited
+  ])
+  return { stdout, stderr, exitCode }
+}
+
+function findSessionFiles(sessionDir: string): string[] {
+  const files: string[] = []
+  for (const entry of readdirSync(sessionDir, { withFileTypes: true })) {
+    const path = join(sessionDir, entry.name)
+    if (entry.isDirectory()) files.push(...findSessionFiles(path))
+    else if (entry.name.endsWith('.jsonl')) files.push(path)
+  }
+  return files
+}
+
+describe('CLI', () => {
+  test('--json runs a tool-calling task end-to-end and persists the session', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    const requests: MockRequest[] = []
+    const baseUrl = startMockServer((request) => {
+      requests.push(request)
+      const hasToolResult = request.body.messages.some((message) => message.role === 'tool')
+      if (!hasToolResult) {
+        return sseResponse([
+          {
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_1',
+                      type: 'function',
+                      function: {
+                        name: 'bash',
+                        arguments: JSON.stringify({ command: 'echo from-tool' })
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }
+        ])
+      }
+      return sseResponse([
+        { choices: [{ delta: { content: 'All done' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    })
+
+    const result = await runCli(
+      [
+        '--json',
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'test-key',
+        '--model',
+        'mock-model',
+        '--cwd',
+        projectDir,
+        'run',
+        'a',
+        'tool'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+
+    expect(result.stderr).toBe('')
+    expect(result.exitCode).toBe(0)
+    const events = result.stdout
+      .trim()
+      .split('\n')
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            type: string
+            assistantMessageEvent?: { type?: string; delta?: string }
+          }
+      )
+    const types = events.map((event) => event.type)
+    expect(types[0]).toBe('agent_start')
+    expect(types.at(-1)).toBe('agent_end')
+    expect(types).toContain('tool_execution_start')
+    expect(types).toContain('tool_execution_end')
+    expect(
+      events.some(
+        (event) =>
+          event.type === 'message_update' &&
+          event.assistantMessageEvent?.type === 'text_delta' &&
+          event.assistantMessageEvent.delta === 'All done'
+      )
+    ).toBe(true)
+
+    expect(requests).toHaveLength(2)
+    expect(requests[0]?.body.messages[0]?.role).toBe('system')
+    expect(requests[0]?.body.messages[0]?.content).toContain(projectDir)
+    expect(requests[0]?.body.tools?.map((tool) => tool.function.name)).toEqual([
+      'read',
+      'write',
+      'edit',
+      'bash'
+    ])
+    expect(requests[0]?.body.messages[1]).toMatchObject({ role: 'user', content: 'run a tool' })
+    expect(requests[1]?.body.messages.find((message) => message.role === 'tool')).toMatchObject({
+      role: 'tool',
+      content: 'from-tool'
+    })
+
+    const sessionFiles = findSessionFiles(sessionDir)
+    expect(sessionFiles).toHaveLength(1)
+    const lines = readFileSync(sessionFiles[0]!, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { type: string; cwd?: string; message?: { role: string } })
+    expect(lines[0]).toMatchObject({ type: 'session', cwd: projectDir })
+    expect(lines.slice(1).map((entry) => entry.message?.role)).toEqual([
+      'user',
+      'assistant',
+      'toolResult',
+      'assistant'
+    ])
+  })
+
+  test('print mode writes final text and --session resumes prior context', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    const requests: MockRequest[] = []
+    const baseUrl = startMockServer((request) => {
+      requests.push(request)
+      return sseResponse([
+        { choices: [{ delta: { content: 'Hello from mock' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    })
+
+    const baseArgs = ['--base-url', baseUrl, '--api-key', 'k', '--model', 'm', '--cwd', projectDir]
+    const first = await runCli([...baseArgs, '-p', 'say hi'], { KERN_SESSION_DIR: sessionDir })
+    expect(first.stderr).toBe('')
+    expect(first.exitCode).toBe(0)
+    expect(first.stdout).toBe('Hello from mock\n')
+
+    const sessionFiles = findSessionFiles(sessionDir)
+    expect(sessionFiles).toHaveLength(1)
+
+    const second = await runCli(
+      [
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '--session',
+        sessionFiles[0]!,
+        '-p',
+        'follow up'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(second.stderr).toBe('')
+    expect(second.exitCode).toBe(0)
+    expect(second.stdout).toBe('Hello from mock\n')
+
+    expect(requests).toHaveLength(2)
+    expect(requests[1]?.body.messages.map((message) => message.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'user'
+    ])
+  })
+
+  test('shows help and rejects invalid invocations', async () => {
+    const help = await runCli(['--help'])
+    expect(help.exitCode).toBe(0)
+    expect(help.stdout).toContain('Usage:')
+
+    const noPrompt = await runCli([])
+    expect(noPrompt.exitCode).toBe(1)
+    expect(noPrompt.stderr).toContain('Usage:')
+
+    const unknown = await runCli(['--bogus'])
+    expect(unknown.exitCode).toBe(1)
+    expect(unknown.stderr).toContain('Unknown option: --bogus')
+
+    const badMode = await runCli(['--mode', 'xml', 'hi'])
+    expect(badMode.exitCode).toBe(1)
+    expect(badMode.stderr).toContain('Invalid --mode "xml"')
+  })
+})
