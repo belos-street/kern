@@ -1,12 +1,53 @@
 import { createElement } from 'react'
 import { render } from 'ink'
 import { App } from './components/app.tsx'
-import type { AppProps } from './types.ts'
+import {
+  StartupPicker,
+  type StartupPickerModelOption,
+  type StartupPickerResult
+} from './components/startup-picker.tsx'
+import type { AppProps, ReasoningEffort } from './types.ts'
 
 export interface TuiMountHandle {
   update(props: AppProps): void
   unmount(): void
   waitUntilExit(): Promise<void>
+}
+
+export interface StartupPickerMountOptions {
+  models: StartupPickerModelOption[]
+  initialModelId: string
+  initialReasoningEffort?: ReasoningEffort
+}
+
+/** 挂载启动选择页并等待用户确认/取消；取消返回 null。 */
+export function mountStartupPicker(
+  options: StartupPickerMountOptions
+): Promise<StartupPickerResult | null> {
+  return new Promise((resolve) => {
+    let settled = false
+    let app: ReturnType<typeof render> | undefined
+    const finish = (result: StartupPickerResult | null): void => {
+      if (settled) return
+      settled = true
+      // 先擦除选择页帧，避免 unmount 后残留选择器内容在 TUI 上方。
+      app?.clear()
+      app?.unmount()
+      resolve(result)
+    }
+    app = render(
+      createElement(StartupPicker, {
+        models: options.models,
+        initialModelId: options.initialModelId,
+        ...(options.initialReasoningEffort !== undefined
+          ? { initialReasoningEffort: options.initialReasoningEffort }
+          : {}),
+        onConfirm: (result) => finish(result),
+        onCancel: () => finish(null)
+      }),
+      { exitOnCtrlC: false, interactive: true }
+    )
+  })
 }
 
 /** 把 Ink render 封装在 @kern/tui 内：上层（cli）无需直接 import react / ink。 */

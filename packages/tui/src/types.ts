@@ -27,6 +27,8 @@ export type ChatEntry =
 
 export type ThinkingMode = 'auto' | 'expand' | 'hide'
 
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh'
+
 export interface OverlayViewModel {
   title: string
   lines: string[]
@@ -45,6 +47,7 @@ export interface StatusFooterProps {
   cacheHitRate: number | null
   contextPercent: number | null
   contextWindow: number
+  reasoningEffort?: ReasoningEffort
   cwdLabel: string
   gitBranch?: string
   extensionStatuses: Array<{ key: string; text: string }>
