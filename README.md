@@ -2,7 +2,7 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：v0.2 已实现（162 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
+> 状态：v0.2 已实现（236 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
@@ -86,6 +86,22 @@ bun run cli \
 
 > 环境变量优先级：shell 环境变量 > `.env.local` > `.env`。模型优先级：`--model` > `KERN_MODEL` > `DEFAULT_MODEL` > `gpt-4o-mini`。也可用 `LOCAL_BASE_URL` / `LOCAL_MODEL` 配合教学示例脚本 `docs/teaching/examples/03-real-tool-agent.ts --local` 快速切换。
 
+### 方式 C：注册全局 `kern` 命令（推荐日常使用）
+
+`packages/cli/package.json` 已声明 `bin.kern`，在仓库根执行一次即可注册到 `~/.bun/bin/kern`：
+
+```bash
+cd packages/cli && bun link
+
+kern -v                       # 查看版本号（如 kern 0.2.0）
+kern -tui                     # 直接进入交互 TUI（别名：-i / --interactive / --tui；TTY 下直接 kern 也进 TUI）
+kern -tui --local             # 一键切本地 LM Studio（默认 qwen/qwen4-35b-a3b，不发送云端 API Key）
+kern -tui --choose            # 启动时用 Radio 选择页选模型与思考档位（↑↓ 选择 · Tab 切换分组 · Enter 开始 · Esc 退出）
+kern -tui --local --reasoning-effort high   # 指定模型思考档位；off 关闭模型思考
+kern -p "用一句话介绍当前目录"  # 文本模式单次任务
+kern --session <file> -p "继续"  # 跨多次 CLI 调用延续同一会话
+```
+
 ## CLI
 
 ```
@@ -95,7 +111,7 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 
 | 选项 | 说明 |
 | --- | --- |
-| `-i`, `--interactive` | React Ink 交互 TUI 模式（TTY 下不传 prompt 也会自动进入） |
+| `-i`, `--interactive`, `-tui`, `--tui` | React Ink 交互 TUI 模式（TTY 下不传 prompt 也会自动进入） |
 | `--extension <path>` | 加载扩展文件（可重复指定；`<cwd>/.kern/extensions/` 下扩展自动加载） |
 | `-p`, `--print` | 文本模式（显式指定时优先走文本模式，不被无 prompt 默认 TUI 影响） |
 | `--json` / `--mode <text\|json>` | 输出模式（显式 `--json` / `--mode` 优先于 `-p`，不会互相覆盖回 text） |
@@ -106,12 +122,17 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 | `--base-url <url>` | OpenAI-compatible 端点，默认 `$KERN_BASE_URL` / `$OPENAI_BASE_URL` |
 | `--api-key <key>` | API Key，默认 `$KERN_API_KEY` / `$OPENAI_API_KEY` |
 | `--no-api-key` | 强制不发送 `Authorization` 请求头（本地模型推荐开启） |
+| `--local` | 启动时切到本地 LM Studio：读取 `LOCAL_BASE_URL` / `LOCAL_MODEL`（默认 `http://127.0.0.1:1234/v1` / `qwen/qwen4-35b-a3b`），不读取云端 `OPENAI_API_KEY`；显式 `--model` / `--base-url` / `--api-key` 仍可覆盖 |
+| `--reasoning-effort <level>` | 启动时设置模型思考强度：`off` / `low` / `medium` / `high` / `xhigh`（`off` 关闭模型思考，未指定保持模型默认；由端点决定是否生效；也可用 `KERN_REASONING_EFFORT`） |
+| `--choose` | 启动时进入 Ink Radio 选择页（仅交互 TTY，不能与 `-p` / `--json` / `--list-models` 同用）：模型组可选默认模型 / 本地模型，思考档位组可选 `默认` / `off` / `low` / `medium` / `high` / `xhigh`；`↑↓` 选择、`Tab` 或 `←/→` 切换分组、`Enter` 确认进入 TUI、`Esc` / `Ctrl+C` 取消（不创建会话文件）；`--local --choose` 初始选中本地模型 |
+| `--context-window <tokens>` | 覆盖模型上下文窗口（TUI 状态栏与上下文占比用）；默认对 localhost 自动读取 LM Studio `/api/v0/models` 的实际加载上下文，非本地模型查内置表（如 `deepseek-flash` → `1048576`），都读不到回退 `128000`；也可用 `KERN_CONTEXT_WINDOW` |
 | `--list-models` | 请求 `GET {base-url}/models` 打印模型 id 后退出（不创建会话文件） |
 | `--cwd <dir>` | 工作目录，默认当前目录；启动前校验目录必须存在（不存在直接报错退出，不建会话文件） |
-| `--session <file>` | 打开已有会话 JSONL 并恢复上下文 |
+| `--session <file>` | 打开已有会话 JSONL 并恢复上下文（跨多次 `-p` 调用延续多轮对话） |
+| `-v`, `--version` | 显示 Kern 版本号 |
 | `-h`, `--help` | 帮助（含使用示例） |
 
-会话文件位置：`~/.kern/sessions/<encoded-cwd>/<timestamp>_<session-id>.jsonl`，可用 `KERN_SESSION_DIR` 覆盖根目录。
+会话文件位置：`~/.kern/sessions/<encoded-cwd>/<timestamp>_<session-id>.jsonl`，可用 `KERN_SESSION_DIR` 覆盖根目录。每次不带 `--session` 的 `-p` 都是新会话；多轮对话可在 TUI 内连续输入，或用 `--session <file>` 跨次恢复。
 
 ```jsonl
 {"type":"session","version":1,"id":"uuid","timestamp":"2026-12-25T06:00:00.000Z","cwd":"/path/to/project"}
@@ -141,11 +162,13 @@ bun run cli -i \
 
 界面包含：
 - **消息与思考块**：思考内容在生成时默认流式展开、完成后折叠成 `▸ 已思考 Xs · N 字`；工具执行显示为简洁状态卡片（运行中带零依赖 Spinner 动画、成功绿 `✓`、失败红 `✗` + 参数摘要与耗时）。
-- **加载动画**：思考 / 回答 / 工具执行中的状态行自带零依赖 Spinner 转动动画（`packages/tui/src/components/spinner.tsx`，不引入 chalk / ink-spinner）。
+- **加载动画**：思考 / 回答 / 工具执行中的状态行自带 Spinner 转动动画（`packages/tui/src/components/spinner.tsx`，与输入框动画共用 Ink `useAnimation` 调度器，不引入 chalk / ink-spinner）。
+- **输入框聚焦动画与光标**：输入框边框以慢速呼吸脉冲（青蓝色阶，亮/暗终端均可见）提示活跃状态；终端真实光标锚定在输入文本末尾，中文输入法候选框跟随光标，禁用时边框转灰并隐藏光标。长输入保持单行，超出宽度时显示 `…` + 尾部窗口，提交仍发送完整内容。
+- **弹窗滚动**：`/tools`、`/plugins`、错误提示等 overlay 面板按终端高度限制可见行数（最多 12 行）并截断超宽行，超出时用 `↑` / `↓` 滚动，提示行显示 `↑↓ 滚动 x-y/n`；按 `Esc` 关闭。
 - **模型错误提示**：在线模型连不上、断网或本地模型未启动时，TUI 会在底部弹出「模型请求失败」面板，展示原始错误、模型 id / 端点与排查提示，并清理空的助手占位；已流出的部分内容会保留。
 - **双行底部状态栏**：
-  - 第 1 行：`↑输入 ↓输出 R缓存读取 CH缓存命中率（无上报显示 CH—） ctx 上下文占比/窗口`，右侧模型名；上下文占比 `>70%` 黄、 `>90%` 红。
-  - 第 2 行：`工作目录 (git 分支) · 扩展 N 个 · 各扩展自报状态文本`。
+  - 第 1 行：`↑输入 ↓输出 R缓存读取 CH缓存命中率（无上报显示 CH—） ctx 上下文占比/窗口`，右侧模型名；上下文占比 `>70%` 黄、 `>90%` 红；本地 LM Studio 会自动显示其实际加载的上下文窗口（如 `498779` → `/499k`），`deepseek-flash` 内置为 `1048576`（`/1049k`），也可用 `--context-window` / `KERN_CONTEXT_WINDOW` 覆盖。
+  - 第 2 行：`工作目录 (git 分支) · 思考 <档位>（仅显式设置 --reasoning-effort / KERN_REASONING_EFFORT 时显示） · 扩展 N 个 · 各扩展自报状态文本`。
 - **按键与斜杠命令**：
 
 | 操作 | 行为 |
@@ -246,7 +269,7 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 
 ```bash
 bun run check        # typecheck + lint + format:check + test
-bun test packages    # 162 条测试（含 TUI 组件与交互控制器测试）
+bun test packages    # 236 条测试（含 TUI 组件与交互控制器测试）
 bun run typecheck
 bun run lint
 bun run format

@@ -17,7 +17,7 @@
 - **语言**：TypeScript（`strict`、`noUncheckedIndexedAccess`）
 - **Lint / Format**：oxlint / oxfmt（配置见 `.oxfmtrc.jsonc`、`.oxlintrc.json`）
 - **代码风格硬约束（写代码必读）**：
-  1. **单引号、无分号、禁止行尾逗号（`trailingComma: "none"`）、2 空格缩进**；相对 import **必须显式带 `.ts` 后缀**（如 `./stats-provider.ts`；tsx 带 `.tsx`）。
+  1. **单引号、无分号、禁止行尾逗号（`trailingComma: "none"`）、2 空格缩进**；相对 import **必须显式带 `.ts` 后缀**（如 `./stats-provider.ts`；tsx 带 `.tsx`）；同一模块的 import 合并为一行。
   2. 写完代码后**必须先运行 `bun run format`**，然后运行 `bun run format:check` 确认格式通过。
   3. 完工前必须运行 **`bun run check`**（含 typecheck + lint + format:check + test），**不允许只跑自己新写的 `bun test` 就交差**。
 - **测试**：`bun:test`（测试文件就近放在各包 `src/` 下，命名 `*.test.ts`）
@@ -40,9 +40,19 @@ bun run cli -p "<prompt>"                                  # 文本输出（默�
 bun run cli --json -p "<prompt>"                           # JSONL 事件流输出
 bun run cli --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key -p "<prompt>"
 bun run cli --list-models --base-url http://127.0.0.1:1234/v1 --no-api-key
+
+# 注册全局 kern 命令（一次）：cd packages/cli && bun link
+kern -v                                                    # 版本号
+kern -tui                                                  # 默认 .env 模型直接进 TUI
+kern -tui --local                                          # 一键切本地 LM Studio（qwen/qwen4-35b-a3b）
+kern -tui --choose                                         # 启动时 Radio 选择模型与思考档位（↑↓ / Tab / Enter / Esc）
+kern -tui --local --reasoning-effort high                  # 本地模型 + 指定思考档位（off/low/medium/high/xhigh）
+kern -tui --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key  # 显式参数等价写法
 ```
 
 > 本项目 `AGENTS.md` 的规则（如 spec-first）属于 AI 行为约束；涉及代码改动的任务必须遵守 `packages/` 源码未经确认不得改复杂需求的红线。
+>
+> **默认协作偏好（本地模型优先）**：对于适合本地模型的切片（纯函数、单个纯 props 组件、小范围修复、1~2 文件且无跨层副作用），默认直接按 `.agents/skills/dogfood-self-evolution` 流程执行——强模型写测试契约与 review/验收，本地模型写实现，**无需用户每次提醒**；红灯任务（跨包生命周期、内核协议、脚手架/依赖变更）仍由强模型直接完成。
 
 ## 四、目录结构速览
 
@@ -60,7 +70,7 @@ bun run cli --list-models --base-url http://127.0.0.1:1234/v1 --no-api-key
 
 | 技能 | 入口文件 | 何时使用 | 来源 |
 | --- | --- | --- | --- |
-| `dogfood-self-evolution` | [SKILL.md](.agents/skills/dogfood-self-evolution/SKILL.md) | 用户要求用 dogfooding / 自举 / 自改进 / 自进化模式开发 Kern，或本地模型写实现 + 强模型 review 时（含 `scripts/run-dogfood.ts` 派活脚本） | 项目自建（人工维护） |
+| `dogfood-self-evolution` | [SKILL.md](.agents/skills/dogfood-self-evolution/SKILL.md) | 适合本地模型的纯函数 / 单组件 / 小修复切片**默认优先使用**（无需用户每次提醒）；或用户要求用 dogfooding / 自举 / 自改进 / 自进化模式开发 Kern，或本地模型写实现 + 强模型 review 时（含 `scripts/run-dogfood.ts` 派活脚本） | 项目自建（人工维护） |
 | `belos-street` | [skill.md](.agents/skills/belos-street/skill.md) | 写代码、写测试、review、提交、写教学文档前查对应 reference | grimoire |
 | `grill-me` | [SKILL.md](.agents/skills/grill-me/SKILL.md) | 需求模糊、边界不清时做分层需求澄清 | grimoire |
 | `frontend-design` | [skill.md](.agents/skills/frontend-design/skill.md) | 写教学 HTML、界面 / TUI 视觉或页面排版设计时 | grimoire |

@@ -1,6 +1,6 @@
 ---
 name: dogfood-self-evolution
-description: 用 dogfooding 自举方式自进化 Kern（强模型写测试契约、本地模型写小实现、强模型 review 并回填规则到 Kern）。Use when 用户要求自举开发、dogfooding、自改进、自进化，或让本地模型给 Kern 写功能并由强模型把关。Do not use for 简单单点修 bug 或纯讨论。
+description: 用 dogfooding 自举方式自进化 Kern（强模型写测试契约、本地模型写小实现、强模型 review 并回填规则到 Kern）。默认用于适合本地模型的纯函数 / 单组件 / 小修复切片（无需用户每次提醒）；Use when 用户要求自举开发、dogfooding、自改进、自进化，或让本地模型给 Kern 写功能并由强模型把关。Do not use for 纯讨论或红灯跨层任务。
 ---
 
 # Dogfooding 自进化工作流（Kern 专属）
@@ -32,6 +32,12 @@ description: 用 dogfooding 自举方式自进化 Kern（强模型写测试契�
 - 确认在独立分支（禁止直接在 `main` 上让本地模型试错）：`git checkout -b feat/dogfood-<主题>`，且 `git status` 干净。
 - 跑 `bun run check` 确认基线全绿（Kern 的 `check` 已含 `format:check`）。
 - 确认本地模型端点可用（LM Studio 默认 `http://127.0.0.1:1234/v1`）。可跑 `bun run cli --list-models --base-url http://127.0.0.1:1234/v1 --no-api-key` 验证。
+- 本地 Qwen 服务（LM Studio `qwen/qwen4-35b-a3b`，2026-12-26 实测）：
+  - 加载：服务未起时先 `~/.lmstudio/bin/lms server start`，再 `~/.lmstudio/bin/lms load qwen/qwen4-35b-a3b -y`；用 `~/.lmstudio/bin/lms ps` 或 `curl -s http://127.0.0.1:1234/api/v0/models` 核对 `loaded_context_length`。
+  - 上下文：模型上限 1,048,576（1M），但本地保存的该模型默认加载配置（`~/.lmstudio/.internal/user-concrete-model-default-config/qwen/qwen4-35b-a3b.json`）是 `contextLength = 498779`（约 487K），**不是 128K**；64GB 机器上 `-c 1048576` 会被 LM Studio high 资源护栏拦截，保持默认 498K 即可。
+  - 思考档位：Qwen4 支持 `low / high / xhigh / off`（LM Studio 另有 `on`），**不支持 `medium`**（传 `medium` 会告警并退回 `on`）；默认 `on` 即模板 `high`（三档中间档），dogfood 直接用默认即可。
+  - Kern CLI 会优先读取 `--context-window` / `KERN_CONTEXT_WINDOW`；未显式指定时对 localhost 端点自动探测 LM Studio `GET /api/v0/models` 的 `loaded_context_length`，非本地模型查内置模型表（如 `deepseek-flash` → `1048576`），都读不到才回退 `128000`；因此 TUI 状态栏会显示实际上下文（当前本地 498779 → `/499k`，`deepseek-flash` → `/1049k`）。
+  - 手动调试本地模型可用 `kern -tui --local`（等价显式 `--base-url/--model/--no-api-key`）或 `kern -tui --choose` 用 Radio 选择页选模型/档位；思考档位也可用 `--reasoning-effort off|low|medium|high|xhigh`（Qwen4 无 medium，默认 high），dogfood 派活脚本仍显式传参。
 - 重要：如需派活文件的 git 边界干净，先把强模型写好的测试契约提交掉，本地模型跑完 `git status` 就只显示它的产出。
 
 ### 1. 强模型写测试契约

@@ -21,3 +21,6 @@ docs/changes/<YYYYMMDD-kebab主题>/
 
 - `20261225-tui-interactive-mode/`：交互 TUI（`@kern/tui`）、`InteractiveController` 与最小扩展运行时（`ExtensionRunner`）。
 - `20261225-tui-error-boundary-layout/`：TUI 上层消费模型错误提示、JSON 模式错误退出码、`packages/tui/src` 目录分层。
+- `20261226-tui-ux-polish/`：输入框长文本单行横向视口与光标锚点、Spinner 迁移 Ink `useAnimation`、Overlay 面板高度限制与上下键滚动。
+- `20261227-cli-startup-model-options/`：启动时 `--local` 模型切换、`--reasoning-effort` / `KERN_REASONING_EFFORT` 思考强度透传与 TUI 状态栏思考档位展示。
+- `20261227-tui-startup-picker/`：`kern -tui --choose` 启动时 Ink Radio 选择页（模型 + 思考档位），确认后进入 TUI、取消不建会话。
