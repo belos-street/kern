@@ -1,6 +1,6 @@
-import { render } from 'ink'
 import { createElement } from 'react'
-import { App } from './App.tsx'
+import { render } from 'ink'
+import { App } from './components/app.tsx'
 import type { AppProps } from './types.ts'
 
 export interface TuiMountHandle {

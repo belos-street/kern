@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { render } from 'ink-testing-library'
-import { ThinkingBlock } from './ThinkingBlock.tsx'
+import { ThinkingBlock } from './thinking-block.tsx'
 
 test('expanded thinking renders full text inside dim border', () => {
   const app = render(<ThinkingBlock text="先比较两种方案再决定" status="streaming" expanded />)

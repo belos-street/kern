@@ -1,6 +1,7 @@
 import { Box, Text } from 'ink'
-import { ThinkingBlock } from './ThinkingBlock.tsx'
-import type { ChatEntry, ThinkingMode, ViewBlock } from './types.ts'
+import { Spinner } from './spinner.tsx'
+import { ThinkingBlock } from './thinking-block.tsx'
+import type { ChatViewProps, ThinkingMode, ViewBlock } from '../types.ts'
 
 function renderBlock(block: ViewBlock, thinkingMode: ThinkingMode) {
   if (block.kind === 'thinking') {
@@ -26,7 +27,6 @@ function renderBlock(block: ViewBlock, thinkingMode: ThinkingMode) {
   }
 
   const color = block.status === 'running' ? 'yellow' : block.isError ? 'red' : 'green'
-  const mark = block.status === 'running' ? '◌' : block.isError ? '✗' : '✓'
   const suffix =
     block.status === 'done'
       ? ` · ${block.durationMs ?? 0}ms${block.isError ? '（失败）' : ''}`
@@ -34,7 +34,11 @@ function renderBlock(block: ViewBlock, thinkingMode: ThinkingMode) {
   return (
     <Box key={block.key} marginBottom={1}>
       <Text>
-        <Text color={color}>{mark}</Text>
+        {block.status === 'running' ? (
+          <Spinner color={color} />
+        ) : (
+          <Text color={color}>{block.isError ? '✗' : '✓'}</Text>
+        )}
         <Text>{` ${block.toolName} `}</Text>
         <Text dimColor>{block.argsPreview}</Text>
         <Text color={color}>{suffix}</Text>
@@ -43,7 +47,7 @@ function renderBlock(block: ViewBlock, thinkingMode: ThinkingMode) {
   )
 }
 
-export function ChatView(props: { entries: ChatEntry[]; thinkingMode: ThinkingMode }) {
+export function ChatView(props: ChatViewProps) {
   return (
     <Box flexDirection="column">
       {props.entries.map((entry) => {

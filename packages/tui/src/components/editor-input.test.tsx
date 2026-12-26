@@ -1,22 +1,18 @@
 import { expect, test } from 'bun:test'
 import { render } from 'ink-testing-library'
-import { EditorInput } from './EditorInput.tsx'
-
-async function tick(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 20))
-}
+import { EditorInput } from './editor-input.tsx'
+import { settle, waitFor } from '../test-utils.ts'
 
 test('typing text and pressing enter submits trimmed value and clears input', async () => {
   const submitted: string[] = []
   const app = render(<EditorInput onSubmit={(t) => submitted.push(t)} />)
   try {
     app.stdin.write('abc')
-    await tick()
-    expect(app.lastFrame()).toContain('abc')
+    await waitFor(() => (app.lastFrame() ?? '').includes('abc'))
     app.stdin.write('\r')
-    await tick()
+    await waitFor(() => submitted.length === 1)
     expect(submitted).toEqual(['abc'])
-    expect(app.lastFrame()).not.toContain('abc')
+    await waitFor(() => !(app.lastFrame() ?? '').includes('abc'))
   } finally {
     app.unmount()
   }
@@ -27,7 +23,7 @@ test('pasted text and enter in one chunk submits immediately without stale value
   const app = render(<EditorInput onSubmit={(t) => submitted.push(t)} />)
   try {
     app.stdin.write('/plugins\r')
-    await tick()
+    await waitFor(() => submitted.length === 1)
     expect(submitted).toEqual(['/plugins'])
   } finally {
     app.unmount()
@@ -39,11 +35,11 @@ test('empty or whitespace-only enter does not submit', async () => {
   const app = render(<EditorInput onSubmit={(t) => submitted.push(t)} />)
   try {
     app.stdin.write('\r')
-    await tick()
+    await settle()
     app.stdin.write('   ')
-    await tick()
+    await waitFor(() => !(app.lastFrame() ?? '').includes('输入消息'))
     app.stdin.write('\r')
-    await tick()
+    await settle()
     expect(submitted).toEqual([])
   } finally {
     app.unmount()
@@ -55,15 +51,18 @@ test('backspace removes last character before submitting', async () => {
   const app = render(<EditorInput onSubmit={(t) => submitted.push(t)} />)
   try {
     app.stdin.write('ab')
-    await tick()
+    await waitFor(() => (app.lastFrame() ?? '').includes('ab'))
     app.stdin.write('x')
-    await tick()
+    await waitFor(() => (app.lastFrame() ?? '').includes('abx'))
     app.stdin.write('\u007f')
-    await tick()
+    await waitFor(() => {
+      const frame = app.lastFrame() ?? ''
+      return frame.includes('ab') && !frame.includes('abx')
+    })
     app.stdin.write('c')
-    await tick()
+    await waitFor(() => (app.lastFrame() ?? '').includes('abc'))
     app.stdin.write('\r')
-    await tick()
+    await waitFor(() => submitted.length === 1)
     expect(submitted).toEqual(['abc'])
   } finally {
     app.unmount()
@@ -77,10 +76,9 @@ test('up arrow recalls history item for editing and submission', async () => {
   )
   try {
     app.stdin.write('\u001b[A')
-    await tick()
-    expect(app.lastFrame()).toContain('second')
+    await waitFor(() => (app.lastFrame() ?? '').includes('second'))
     app.stdin.write('\r')
-    await tick()
+    await waitFor(() => submitted.length === 1)
     expect(submitted).toEqual(['second'])
   } finally {
     app.unmount()
@@ -92,11 +90,11 @@ test('disabled input ignores typing and enter', async () => {
   const app = render(<EditorInput disabled onSubmit={(t) => submitted.push(t)} />)
   try {
     app.stdin.write('xyz')
-    await tick()
+    await settle()
     app.stdin.write('\r')
-    await tick()
+    await settle()
     expect(submitted).toEqual([])
-    expect(app.lastFrame()).not.toContain('xyz')
+    expect(app.lastFrame() ?? '').not.toContain('xyz')
   } finally {
     app.unmount()
   }

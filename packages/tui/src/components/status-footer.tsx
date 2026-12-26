@@ -1,18 +1,8 @@
 import { Box, Text } from 'ink'
+import type { StatusFooterProps } from '../types.ts'
 
-export interface StatusFooterProps {
-  modelId: string
-  inputTokens: number
-  outputTokens: number
-  cacheReadTokens: number
-  cacheHitRate: number | null
-  contextPercent: number | null
-  contextWindow: number
-  cwdLabel: string
-  gitBranch?: string
-  extensionStatuses: Array<{ key: string; text: string }>
-  extensionCount: number
-}
+const CONTEXT_WARN_PERCENT = 70
+const CONTEXT_DANGER_PERCENT = 90
 
 function contextLabel(props: StatusFooterProps): string {
   const percent = props.contextPercent === null ? '?' : `${props.contextPercent.toFixed(1)}%`
@@ -21,8 +11,8 @@ function contextLabel(props: StatusFooterProps): string {
 
 function contextColor(props: StatusFooterProps): 'red' | 'yellow' | undefined {
   if (props.contextPercent === null) return undefined
-  if (props.contextPercent > 90) return 'red'
-  if (props.contextPercent > 70) return 'yellow'
+  if (props.contextPercent > CONTEXT_DANGER_PERCENT) return 'red'
+  if (props.contextPercent > CONTEXT_WARN_PERCENT) return 'yellow'
   return undefined
 }
 

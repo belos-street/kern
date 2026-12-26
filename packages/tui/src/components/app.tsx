@@ -1,8 +1,9 @@
 import { Box, Text, useInput } from 'ink'
-import { ChatView } from './ChatView.tsx'
-import { EditorInput } from './EditorInput.tsx'
-import { StatusFooter } from './StatusFooter.tsx'
-import type { AppProps } from './types.ts'
+import { ChatView } from './chat-view.tsx'
+import { EditorInput } from './editor-input.tsx'
+import { Spinner } from './spinner.tsx'
+import { StatusFooter } from './status-footer.tsx'
+import type { AppProps } from '../types.ts'
 
 export function App(props: AppProps) {
   useInput((input, key) => {
@@ -40,7 +41,7 @@ export function App(props: AppProps) {
 
       {props.isStreaming ? (
         <Box marginTop={1}>
-          <Text color="yellow">{`${props.streamingLabel ?? '正在生成…'}（Esc 中断）`}</Text>
+          <Spinner label={`${props.streamingLabel ?? '正在生成…'}（Esc 中断）`} />
         </Box>
       ) : null}
 

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { render } from 'ink-testing-library'
-import { App } from './App.tsx'
-import type { AppProps } from './types.ts'
+import { App } from './app.tsx'
+import { waitFor } from '../test-utils.ts'
+import type { AppProps } from '../types.ts'
 
 const FOOTER = {
   modelId: 'test-model',
@@ -148,12 +149,10 @@ test('overlay, tool block and Tab / Ctrl+C shortcuts work', async () => {
     expect(frame).toContain('bash')
 
     app.stdin.write('\t')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(toggled).toBe(1)
+    await waitFor(() => toggled === 1)
 
     app.stdin.write('\u0003')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(exited).toBe(1)
+    await waitFor(() => exited === 1)
   } finally {
     app.unmount()
   }

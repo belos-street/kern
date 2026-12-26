@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { render } from 'ink-testing-library'
-import { StatusFooter } from './StatusFooter.tsx'
+import { StatusFooter } from './status-footer.tsx'
 
 const BASE = {
   modelId: 'qwen/qwen4-35b-a3b',

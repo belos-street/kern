@@ -1,5 +1,3 @@
-import type { StatusFooterProps } from './StatusFooter.tsx'
-
 /** @kern/tui 自有的视图模型类型：不依赖 @kern/cli，由调用方把数据映射进来。 */
 export type ViewBlock =
   | {
@@ -32,6 +30,25 @@ export type ThinkingMode = 'auto' | 'expand' | 'hide'
 export interface OverlayViewModel {
   title: string
   lines: string[]
+}
+
+export interface ChatViewProps {
+  entries: ChatEntry[]
+  thinkingMode: ThinkingMode
+}
+
+export interface StatusFooterProps {
+  modelId: string
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheHitRate: number | null
+  contextPercent: number | null
+  contextWindow: number
+  cwdLabel: string
+  gitBranch?: string
+  extensionStatuses: Array<{ key: string; text: string }>
+  extensionCount: number
 }
 
 export interface AppProps {

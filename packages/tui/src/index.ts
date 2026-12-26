@@ -1,11 +1,20 @@
-export { ThinkingBlock } from './ThinkingBlock.tsx'
-export type { ThinkingBlockProps } from './ThinkingBlock.tsx'
-export { StatusFooter } from './StatusFooter.tsx'
-export type { StatusFooterProps } from './StatusFooter.tsx'
-export { EditorInput } from './EditorInput.tsx'
-export type { EditorInputProps } from './EditorInput.tsx'
-export { ChatView } from './ChatView.tsx'
-export { App } from './App.tsx'
+export { ThinkingBlock } from './components/thinking-block.tsx'
+export type { ThinkingBlockProps } from './components/thinking-block.tsx'
+export { StatusFooter } from './components/status-footer.tsx'
+export { EditorInput } from './components/editor-input.tsx'
+export type { EditorInputProps } from './components/editor-input.tsx'
+export { ChatView } from './components/chat-view.tsx'
+export { Spinner, SPINNER_FRAMES } from './components/spinner.tsx'
+export type { SpinnerProps } from './components/spinner.tsx'
+export { App } from './components/app.tsx'
 export { mountTuiApp } from './mount.ts'
 export type { TuiMountHandle } from './mount.ts'
-export type { AppProps, ChatEntry, OverlayViewModel, ThinkingMode, ViewBlock } from './types.ts'
+export type {
+  AppProps,
+  ChatEntry,
+  ChatViewProps,
+  OverlayViewModel,
+  StatusFooterProps,
+  ThinkingMode,
+  ViewBlock
+} from './types.ts'
