@@ -76,3 +76,9 @@
 - **结论**：完成 T0~T7 TUI 全链路自举开发并合入。组件与纯函数切片（T1/T2/T3b/T3c/T4/T5）全部由本地 Qwen 写实现（多数一次过），测试契约由强模型编写或 review 修正；`InteractiveController`、`mountTuiApp` 视图集成与 `cli` 接线由强模型写。工程侧：根 `check` 加入 `format:check`；`AGENTS.md` 明确无尾逗号与 `.ts` 后缀；`--max-turns` 改为前 N 轮工具允许执行、第 N+1 次请求拦截；引入最小 `ExtensionRunner`（宿主在 `cli`，`registerTool`/`onBeforeToolCall`/`setStatus`）与 `.kern/extensions` 自动发现及 `--extension` 参数，对 print/JSON/TUI 三模式统一生效。真实 PTY 测试确认 `mountTuiApp` 须传 `interactive: true`（防 `CI=true` 让 Ink 不实时刷新）与 `exitOnCtrlC: false`，`EditorInput` 处理合并换行输入，`cli` 入口显式 `process.exit`。
 - **理由**：首次实践证实小激活本地模型自写长测试文件容易陷入严格 TS 类型循环，改为「强模型供测试、本地模型填实现」后三个组件/模块均在 65~117 秒内一次通过，且内核保持 0 污染。
 - **日期**：2026-12-25
+
+## D13 · Dogfooding 第二轮：TUI 交互打磨切片与「视觉行数」验收经验
+
+- **结论**：用本地 Qwen 完成 3 个 TUI 切片：Spinner 迁移 `useAnimation`（48.4s / 7 次调用 / 40k input token，review 发现重复 ink import 后 14.9s 自改）、输入框单行横向视口（98.9s / 11 次调用 / 112k input token，一次通过）、Overlay 高度与滚动（56.8s / 7 次调用 / 60k input token，review 后 16.3s 修正预留行 10→11；真实 PTY 发现长行自动折行仍会撑高，再经 85.6s 补 `truncateOverlayLine` 截断）。`App` 集成接线、测试契约与 PTY 验收由强模型完成，全量 205 条测试通过。
+- **理由**：纯函数 + 单组件切片仍适合本地模型一次成型；但涉及终端布局时，「逻辑行数限高」不等于「视觉高度」，必须按终端列宽截断并做真实 PTY 验收。流程上：多切片测试契约应逐个落地派活（避免模型 typecheck 看到其他切片缺失实现而浪费轮次）；同一模块 import 合并、行宽/折行边界需在 prompt 与 AGENTS.md 中显式约定。
+- **日期**：2026-12-26

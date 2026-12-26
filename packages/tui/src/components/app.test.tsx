@@ -109,6 +109,32 @@ test('thinkingMode expand shows done thinking and hide hides all thinking', () =
   }
 })
 
+test('overlay scrolls with arrow keys and does not recall input history', async () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `row-${String(i + 1).padStart(2, '0')}`)
+  const app = render(
+    <App
+      {...makeProps({
+        overlay: { title: '长面板', lines },
+        history: ['old-history']
+      })}
+    />
+  )
+  try {
+    let frame = app.lastFrame() ?? ''
+    expect(frame).toContain('长面板')
+    expect(frame).toContain('row-01')
+    expect(frame).toContain('↑↓ 滚动 1-')
+
+    app.stdin.write('\u001b[B')
+    await waitFor(() => (app.lastFrame() ?? '').includes('row-02'))
+    frame = app.lastFrame() ?? ''
+    expect(frame).not.toContain('row-01')
+    expect(frame).not.toContain('old-history')
+  } finally {
+    app.unmount()
+  }
+})
+
 test('overlay, tool block and Tab / Ctrl+C shortcuts work', async () => {
   let toggled = 0
   let exited = 0

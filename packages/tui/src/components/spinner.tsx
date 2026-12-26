@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { Text } from 'ink'
+import { Text, useAnimation } from 'ink'
 
 export const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 const DEFAULT_SPINNER_INTERVAL_MS = 80
@@ -15,15 +14,7 @@ export interface SpinnerProps {
 export function Spinner(props: SpinnerProps) {
   const frames = props.frames ?? SPINNER_FRAMES
   const intervalMs = props.intervalMs ?? DEFAULT_SPINNER_INTERVAL_MS
-  const [frameIndex, setFrameIndex] = useState(0)
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setFrameIndex((prev) => (prev + 1) % frames.length)
-    }, intervalMs)
-    return () => clearInterval(timer)
-  }, [frames, intervalMs])
-
+  const { frame: frameIndex } = useAnimation({ interval: intervalMs })
   const frame = frames[frameIndex % frames.length] ?? ''
   const text = props.label ? `${frame} ${props.label}` : frame
   return <Text color={props.color ?? 'yellow'}>{text}</Text>

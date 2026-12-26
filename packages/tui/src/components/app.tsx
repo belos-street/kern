@@ -1,6 +1,7 @@
-import { Box, Text, useInput } from 'ink'
+import { Box, useInput } from 'ink'
 import { ChatView } from './chat-view.tsx'
 import { EditorInput } from './editor-input.tsx'
+import { OverlayPanel } from './overlay-panel.tsx'
 import { Spinner } from './spinner.tsx'
 import { StatusFooter } from './status-footer.tsx'
 import type { AppProps } from '../types.ts'
@@ -25,19 +26,7 @@ export function App(props: AppProps) {
     <Box flexDirection="column">
       <ChatView entries={props.entries} thinkingMode={props.thinkingMode} />
 
-      {props.overlay ? (
-        <Box
-          flexDirection="column"
-          borderStyle="round"
-          borderColor="magenta"
-          paddingX={1}
-          marginTop={1}>
-          <Text color="magenta">{props.overlay.title}</Text>
-          {props.overlay.lines.map((line, i) => (
-            <Text key={`${props.overlay?.title ?? 'overlay'}-${i}`}>{line}</Text>
-          ))}
-        </Box>
-      ) : null}
+      {props.overlay ? <OverlayPanel overlay={props.overlay} /> : null}
 
       {props.isStreaming ? (
         <Box marginTop={1}>
@@ -46,7 +35,7 @@ export function App(props: AppProps) {
       ) : null}
 
       <EditorInput
-        history={props.history}
+        history={props.overlay ? [] : props.history}
         placeholder={
           props.isStreaming
             ? '运行中输入将作为插话（steer）排队，Esc 中断'
