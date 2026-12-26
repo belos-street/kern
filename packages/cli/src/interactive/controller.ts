@@ -3,7 +3,7 @@
  * 负责把 Agent 事件流转成视图状态、处理斜杠命令、steer 插话、思考折叠模式与状态栏数据。
  */
 
-import type { Message } from '@kern/ai'
+import type { Message, ReasoningEffort } from '@kern/ai'
 import type { AgentEvent } from '@kern/agent'
 import type { ChatEntry, OverlayViewModel, StatusFooterProps, ThinkingMode } from '@kern/tui'
 import type { AgentSession } from '../agent-session.ts'
@@ -24,6 +24,7 @@ export interface InteractiveViewState {
 export interface InteractiveControllerOptions {
   cwdLabel: string
   gitBranch?: string
+  reasoningEffort?: ReasoningEffort
   extensionRunner?: ExtensionRunner | null
   onExit?: () => void
 }
@@ -250,6 +251,9 @@ export class InteractiveController {
       extensionCount: runner ? runner.getLoadedExtensions().length : 0
     }
     if (this.options.gitBranch !== undefined) footer.gitBranch = this.options.gitBranch
+    if (this.options.reasoningEffort !== undefined) {
+      footer.reasoningEffort = this.options.reasoningEffort
+    }
     return footer
   }
 

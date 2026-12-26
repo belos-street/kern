@@ -127,6 +127,26 @@ describe('openaiCompatibleProvider', () => {
     expect(tools[0]?.function.name).toBe('read')
   })
 
+  test('forwards reasoningEffort as reasoning_effort only when provided', async () => {
+    const captured: CapturedRequest[] = []
+    const response = sseResponse([
+      { choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }
+    ])
+    const provider = openaiCompatibleProvider(configWith([response], captured))
+    const model = openaiCompatibleModel('test-model', { baseUrl: 'http://example.test/v1' })
+
+    await provider.stream(model, textContext, { reasoningEffort: 'off' }).result()
+    expect(captured[0]?.body.reasoning_effort).toBe('off')
+
+    const capturedWithout: CapturedRequest[] = []
+    const responseWithout = sseResponse([
+      { choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }
+    ])
+    const providerWithout = openaiCompatibleProvider(configWith([responseWithout], capturedWithout))
+    await providerWithout.stream(model, textContext).result()
+    expect('reasoning_effort' in (capturedWithout[0]?.body ?? {})).toBe(false)
+  })
+
   test('assembles thinking, text and streamed tool call arguments', async () => {
     const captured: CapturedRequest[] = []
     const response = sseResponse([

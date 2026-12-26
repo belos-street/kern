@@ -97,6 +97,21 @@ describe('InteractiveController', () => {
     controller.dispose()
   })
 
+  test('forwards reasoning effort to footer when configured', () => {
+    const { session } = createHarness([])
+    const controller = new InteractiveController(session, {
+      cwdLabel: '~/p',
+      reasoningEffort: 'high'
+    })
+    expect(controller.getViewState().footer.reasoningEffort).toBe('high')
+    controller.dispose()
+
+    const { session: plainSession } = createHarness([])
+    const plainController = new InteractiveController(plainSession, { cwdLabel: '~/p' })
+    expect(plainController.getViewState().footer.reasoningEffort).toBeUndefined()
+    plainController.dispose()
+  })
+
   test('model errors surface as overlay and remove empty assistant placeholder', async () => {
     const { session } = createHarness([
       {

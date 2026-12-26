@@ -3,6 +3,7 @@
  */
 
 import { homedir } from 'node:os'
+import type { ReasoningEffort } from '@kern/ai'
 import { mountTuiApp, type AppProps } from '@kern/tui'
 import type { AgentSession } from '../agent-session.ts'
 import type { ExtensionRunner } from '../extensions/runner.ts'
@@ -11,6 +12,7 @@ import { runPrintMode } from '../print-mode.ts'
 
 export interface InteractiveModeOptions {
   initialPrompt?: string
+  reasoningEffort?: ReasoningEffort
   extensionRunner?: ExtensionRunner | null
   cwdLabel?: string
   gitBranch?: string
@@ -73,6 +75,7 @@ export async function runInteractiveMode(
 
   const controller = new InteractiveController(session, {
     cwdLabel: options.cwdLabel ?? shortenCwdLabel(session.cwd),
+    ...(options.reasoningEffort !== undefined ? { reasoningEffort: options.reasoningEffort } : {}),
     extensionRunner: options.extensionRunner ?? null,
     ...(options.gitBranch !== undefined
       ? { gitBranch: options.gitBranch }

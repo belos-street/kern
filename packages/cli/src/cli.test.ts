@@ -57,6 +57,7 @@ function startMockServer(onRequest: (request: MockRequest) => Response): string 
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
+      if (request.method !== 'POST') return new Response('not found', { status: 404 })
       const body = (await request.json()) as MockRequest['body']
       return onRequest({ body })
     }
@@ -107,6 +108,30 @@ describe('parseArgs precedence', () => {
     expect(parseArgs(['hi']).maxTurns).toBeUndefined()
     expect(() => parseArgs(['--max-turns', '0', 'hi'])).toThrow('Invalid --max-turns')
     expect(() => parseArgs(['--max-turns', 'abc', 'hi'])).toThrow('Invalid --max-turns')
+  })
+
+  test('parses version, tui aliases and context window', () => {
+    expect(parseArgs(['-v']).version).toBe(true)
+    expect(parseArgs(['--version']).version).toBe(true)
+    expect(parseArgs(['-tui']).interactive).toBe(true)
+    expect(parseArgs(['--tui']).interactive).toBe(true)
+    expect(parseArgs(['--context-window', '498779', '-p', 'hi']).contextWindow).toBe(498779)
+    expect(() => parseArgs(['--context-window', '0', '-p', 'hi'])).toThrow(
+      'Invalid --context-window'
+    )
+    expect(() => parseArgs(['--context-window', 'abc', '-p', 'hi'])).toThrow(
+      'Invalid --context-window'
+    )
+  })
+
+  test('parses --local, --choose and --reasoning-effort', () => {
+    expect(parseArgs(['--local']).local).toBe(true)
+    expect(parseArgs(['--choose']).choose).toBe(true)
+    expect(parseArgs(['--reasoning-effort', 'high', '-p', 'hi']).reasoningEffort).toBe('high')
+    expect(parseArgs(['--reasoning-effort', 'off', '-p', 'hi']).reasoningEffort).toBe('off')
+    expect(() => parseArgs(['--reasoning-effort', 'turbo', '-p', 'hi'])).toThrow(
+      'Invalid --reasoning-effort'
+    )
   })
 })
 
@@ -288,6 +313,7 @@ describe('CLI', () => {
     const server = Bun.serve({
       port: 0,
       async fetch(request) {
+        if (request.method !== 'POST') return new Response('not found', { status: 404 })
         seenAuth.push(request.headers.get('authorization'))
         const body = (await request.json()) as { model: string }
         seenModels.push(body.model)
@@ -316,6 +342,95 @@ describe('CLI', () => {
     expect(result.stdout).toBe('local ok\n')
     expect(seenAuth).toEqual([null])
     expect(seenModels).toEqual(['qwen/qwen4-35b-a3b'])
+  })
+
+  test('--local switches to local defaults and forwards reasoning effort', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    const seenAuth: Array<string | null> = []
+    const bodies: Array<Record<string, unknown>> = []
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        if (request.method !== 'POST') return new Response('not found', { status: 404 })
+        seenAuth.push(request.headers.get('authorization'))
+        bodies.push((await request.json()) as Record<string, unknown>)
+        return sseResponse([
+          { choices: [{ delta: { content: 'local ok' } }] },
+          { choices: [{ delta: {}, finish_reason: 'stop' }] }
+        ])
+      }
+    })
+    activeServer = server
+    const localBaseUrl = `http://127.0.0.1:${server.port}/v1`
+
+    const result = await runCli(
+      ['--local', '--reasoning-effort', 'high', '--cwd', projectDir, '-p', 'ping'],
+      {
+        KERN_SESSION_DIR: sessionDir,
+        LOCAL_BASE_URL: localBaseUrl,
+        LOCAL_MODEL: 'local/qwen',
+        OPENAI_API_KEY: 'cloud-secret',
+        KERN_REASONING_EFFORT: 'low'
+      }
+    )
+    expect(result.stderr).toBe('')
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toBe('local ok\n')
+    expect(seenAuth).toEqual([null])
+    expect(bodies[0]?.model).toBe('local/qwen')
+    expect(bodies[0]?.reasoning_effort).toBe('high')
+
+    const envResult = await runCli(['--local', '--cwd', projectDir, '-p', 'ping'], {
+      KERN_SESSION_DIR: sessionDir,
+      LOCAL_BASE_URL: localBaseUrl,
+      LOCAL_MODEL: 'local/qwen',
+      OPENAI_API_KEY: 'cloud-secret',
+      KERN_REASONING_EFFORT: 'low'
+    })
+    expect(envResult.exitCode).toBe(0)
+    expect(bodies[1]?.reasoning_effort).toBe('low')
+
+    const noEffort = await runCli(['--local', '--cwd', projectDir, '-p', 'ping'], {
+      KERN_SESSION_DIR: sessionDir,
+      LOCAL_BASE_URL: localBaseUrl,
+      LOCAL_MODEL: 'local/qwen',
+      OPENAI_API_KEY: 'cloud-secret'
+    })
+    expect(noEffort.exitCode).toBe(0)
+    expect('reasoning_effort' in (bodies[2] ?? {})).toBe(false)
+    expect(seenAuth).toEqual([null, null, null])
+  })
+
+  test('--choose validates interactive-only usage and TTY requirement', async () => {
+    const withPrompt = await runCli(['--choose', '-p', 'hi'])
+    expect(withPrompt.exitCode).toBe(1)
+    expect(withPrompt.stderr).toContain('--choose 只能用于交互 TUI 模式')
+
+    const withJson = await runCli(['--choose', '--json', 'hi'])
+    expect(withJson.exitCode).toBe(1)
+    expect(withJson.stderr).toContain('--choose 只能用于交互 TUI 模式')
+
+    const withList = await runCli(['--choose', '--list-models'])
+    expect(withList.exitCode).toBe(1)
+    expect(withList.stderr).toContain('--choose 只能用于交互 TUI 模式')
+
+    const nonTty = await runCli(['-tui', '--choose'])
+    expect(nonTty.exitCode).toBe(1)
+    expect(nonTty.stderr).toContain('--choose 需要交互终端（TTY）')
+  })
+
+  test('rejects invalid reasoning effort from flag and env', async () => {
+    const flagResult = await runCli(['--reasoning-effort', 'turbo', '-p', 'hi'])
+    expect(flagResult.exitCode).toBe(1)
+    expect(flagResult.stderr).toContain('Invalid --reasoning-effort')
+
+    const envResult = await runCli(['-p', 'hi'], { KERN_REASONING_EFFORT: 'turbo' })
+    expect(envResult.exitCode).toBe(1)
+    expect(envResult.stderr).toContain('Invalid KERN_REASONING_EFFORT')
   })
 
   test('--list-models queries the endpoint without creating a session file', async () => {
@@ -521,7 +636,8 @@ describe('CLI', () => {
     const encoder = new TextEncoder()
     const server = Bun.serve({
       port: 0,
-      fetch() {
+      fetch(request) {
+        if (request.method !== 'POST') return new Response('not found', { status: 404 })
         // 发一个增量后故意挂住不结束，模拟长生成中的请求
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
@@ -671,10 +787,116 @@ describe('CLI', () => {
     expect(content).toContain('扩展禁止执行 bash')
   })
 
+  test('-v prints kern version', async () => {
+    const pkg = JSON.parse(readFileSync(join(import.meta.dir, '../package.json'), 'utf8')) as {
+      version: string
+    }
+    const result = await runCli(['-v'])
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout.trim()).toBe(`kern ${pkg.version}`)
+    expect(result.stderr).toBe('')
+  })
+
+  test('auto-detects local LM Studio context and skips probing when overridden', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    const paths: string[] = []
+    const server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        const url = new URL(request.url)
+        paths.push(url.pathname)
+        if (url.pathname === '/api/v0/models') {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: 'local-qwen',
+                  state: 'loaded',
+                  loaded_context_length: 498779,
+                  max_context_length: 1048576
+                }
+              ]
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        }
+        if (url.pathname === '/v1/chat/completions') {
+          return sseResponse([{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }])
+        }
+        return new Response('not found', { status: 404 })
+      }
+    })
+    activeServer = server
+    const baseUrl = `http://127.0.0.1:${server.port}/v1`
+
+    const first = await runCli(
+      [
+        '--base-url',
+        baseUrl,
+        '--no-api-key',
+        '--model',
+        'local-qwen',
+        '--cwd',
+        projectDir,
+        '-p',
+        'hi'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(first.exitCode).toBe(0)
+    expect(first.stdout).toBe('ok\n')
+    expect(paths).toContain('/api/v0/models')
+
+    paths.length = 0
+    const second = await runCli(
+      [
+        '--base-url',
+        baseUrl,
+        '--no-api-key',
+        '--model',
+        'local-qwen',
+        '--context-window',
+        '1000000',
+        '--cwd',
+        projectDir,
+        '-p',
+        'hi'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(second.exitCode).toBe(0)
+    expect(paths).not.toContain('/api/v0/models')
+
+    paths.length = 0
+    const third = await runCli(
+      [
+        '--base-url',
+        baseUrl,
+        '--no-api-key',
+        '--model',
+        'local-qwen',
+        '--cwd',
+        projectDir,
+        '-p',
+        'hi'
+      ],
+      { KERN_SESSION_DIR: sessionDir, KERN_CONTEXT_WINDOW: '200000' }
+    )
+    expect(third.exitCode).toBe(0)
+    expect(paths).not.toContain('/api/v0/models')
+  })
+
   test('shows help and rejects invalid invocations', async () => {
     const help = await runCli(['--help'])
     expect(help.exitCode).toBe(0)
     expect(help.stdout).toContain('Usage:')
+    expect(help.stdout).toContain('-tui')
+    expect(help.stdout).toContain('--choose')
+    expect(help.stdout).toContain('-v, --version')
 
     const noPrompt = await runCli([])
     expect(noPrompt.exitCode).toBe(1)

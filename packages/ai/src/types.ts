@@ -95,11 +95,14 @@ export interface Model {
   maxTokens: number
 }
 
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh'
+
 export interface StreamOptions {
   signal?: AbortSignal
   apiKey?: string
   maxTokens?: number
   temperature?: number
+  reasoningEffort?: ReasoningEffort
 }
 
 /**

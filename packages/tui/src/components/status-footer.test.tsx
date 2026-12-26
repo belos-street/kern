@@ -24,6 +24,9 @@ test('null cache hit rate renders CH— instead of 0%', () => {
     expect(frame).toContain('qwen/qwen4-35b-a3b')
     expect(frame).toContain('~/project')
     expect(frame).toContain('扩展 0 个')
+    expect(frame).not.toContain('思考')
+    const firstLine = frame.split('\n')[0] ?? ''
+    expect(firstLine).toMatch(/128k\s{2,}qwen\/qwen4-35b-a3b/)
   } finally {
     app.unmount()
   }
@@ -47,6 +50,16 @@ test('numeric cache hit rate and extension statuses render on both rows', () => 
     expect(frame).toContain('~/project (main)')
     expect(frame).toContain('扩展 2 个')
     expect(frame).toContain('mcp: 3 servers')
+  } finally {
+    app.unmount()
+  }
+})
+
+test('renders reasoning effort on second row only when provided', () => {
+  const app = render(<StatusFooter {...BASE} reasoningEffort="high" gitBranch="main" />)
+  try {
+    const frame = app.lastFrame() ?? ''
+    expect(frame).toContain('~/project (main) · 思考 high · 扩展 0 个')
   } finally {
     app.unmount()
   }

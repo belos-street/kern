@@ -238,6 +238,7 @@ function streamOpenAICompletions(
   if (tools) requestBody.tools = tools
   if (options?.maxTokens !== undefined) requestBody.max_tokens = options.maxTokens
   if (options?.temperature !== undefined) requestBody.temperature = options.temperature
+  if (options?.reasoningEffort !== undefined) requestBody.reasoning_effort = options.reasoningEffort
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

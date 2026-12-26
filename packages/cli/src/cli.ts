@@ -1,22 +1,32 @@
 #!/usr/bin/env bun
 /**
  * Kern CLI（最小 harness）：print / JSON 非交互模式、React Ink 交互 TUI 模式、扩展加载与本地模型查询。
- * 用法：kern -p "prompt" | kern --json "prompt" | kern -i | kern --list-models --base-url http://localhost:1234/v1
+ * 用法：kern -p "prompt" | kern --json "prompt" | kern -tui | kern --list-models --base-url http://localhost:1234/v1
  */
 
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createModels, openaiCompatibleModel, openaiCompatibleProvider } from '@kern/ai'
-import type { Model } from '@kern/ai'
+import type { Model, ReasoningEffort } from '@kern/ai'
 import type { BeforeToolCallContext } from '@kern/agent'
+import { mountStartupPicker } from '@kern/tui'
 import { AgentSession } from './agent-session.ts'
 import { loadEnvFiles } from './env.ts'
 import { discoverExtensionFiles, loadExtensionRunner } from './extensions/loader.ts'
 import type { ExtensionRunner } from './extensions/runner.ts'
+import {
+  detectLocalModelContextWindow,
+  parseReasoningEffort,
+  parseReasoningEffortEnv,
+  resolveConnectionConfig,
+  resolveKnownModelContextWindow
+} from './model-config.ts'
 import { runInteractiveMode } from './modes/interactive-mode.ts'
 import { runPrintMode, type OutputMode } from './print-mode.ts'
 import { SessionManager } from './session-manager.ts'
 import { createTools } from './tools/index.ts'
+
+const DEFAULT_CONTEXT_WINDOW = 128_000
 
 interface CliArgs {
   mode: OutputMode
@@ -31,8 +41,13 @@ interface CliArgs {
   thinking: boolean
   showTools: boolean
   interactive: boolean
+  local: boolean
+  choose: boolean
+  reasoningEffort?: ReasoningEffort
   extensions: string[]
   maxTurns?: number
+  contextWindow?: number
+  version: boolean
   help: boolean
   /** 用户显式传了 --json 或 --mode 时置 true，避免后面的 -p 把输出模式覆盖回 text */
   modeExplicit?: boolean
@@ -43,15 +58,25 @@ const HELP_TEXT = `Kern — a minimal PI-style coding agent
 Usage:
   kern -p "<prompt>"            Run one prompt and print the final text
   kern --json "<prompt>"        Run one prompt and print agent events as JSONL
-  kern -i                       Interactive TUI mode (also default in a TTY when no prompt is given)
+  kern -tui                     Interactive TUI mode (aliases: -i, --interactive, --tui; also default in a TTY)
+  kern -tui --choose            Startup picker: choose model and reasoning effort with a radio list
   kern --list-models            List models served by the OpenAI-compatible endpoint
+  kern -v                       Show Kern version
 
 Options:
-  -i, --interactive         Interactive TUI mode (React Ink): thinking blocks, tool cards, status footer
+  -i, --interactive, -tui, --tui
+                            Interactive TUI mode (React Ink): thinking blocks, tool cards, status footer
   -p, --print               Print mode (default when prompt given; does not override explicit --json/--mode)
   --json                    JSON event stream mode
   --mode <text|json>        Select output mode
   --thinking                Stream thinking content in dim gray (text mode only)
+  --reasoning-effort <level>
+                            Model reasoning effort: off | low | medium | high | xhigh
+                            (off disables model thinking; unset keeps provider/model default)
+  --local                   Use local LM Studio defaults ($LOCAL_BASE_URL/$LOCAL_MODEL or
+                            http://127.0.0.1:1234/v1 + qwen/qwen4-35b-a3b, no cloud OPENAI_API_KEY)
+  --choose                  Interactive startup picker (radio list) to choose model and reasoning
+                            effort before entering TUI; requires TTY; cannot combine with -p/--json
   --show-tools              Print tool call summaries to stderr (text mode only)
   --max-turns <n>           Max tool-execution turns before stopping cleanly (exit code 2; default: unlimited)
                             Use for dogfooding runs to prevent runaway loops.
@@ -60,10 +85,13 @@ Options:
                             (default: $KERN_BASE_URL -> $OPENAI_BASE_URL)
   --api-key <key>           API key (default: $KERN_API_KEY -> $OPENAI_API_KEY)
   --no-api-key              Do not send Authorization header (for localhost models)
+  --context-window <tokens> Override model context window used by TUI/context stats (default: auto-detect
+                            LM Studio loaded context on localhost, else built-in model preset, else 128000)
   --list-models             Query GET {base-url}/models and exit
   --cwd <dir>               Working directory (default: current directory)
   --session <file>          Resume an existing session JSONL file
   --extension <path>        Load an extension module (repeatable; .kern/extensions/*.ts auto-loaded)
+  -v, --version             Show Kern version
   -h, --help                Show this help
 
 Environment:
@@ -71,6 +99,9 @@ Environment:
   OPENAI_API_KEY / KERN_API_KEY
   OPENAI_BASE_URL / KERN_BASE_URL
   KERN_MODEL / DEFAULT_MODEL
+  KERN_CONTEXT_WINDOW       Override model context window (tokens; --context-window takes precedence)
+  KERN_REASONING_EFFORT     Model reasoning effort (--reasoning-effort takes precedence)
+  LOCAL_MODEL / LOCAL_BASE_URL  Defaults used by --local
   KERN_SESSION_DIR          Override ~/.kern/sessions
 
 Examples:
@@ -98,7 +129,10 @@ export function parseArgs(argv: string[]): CliArgs {
     thinking: false,
     showTools: false,
     interactive: false,
+    local: false,
+    choose: false,
     extensions: [],
+    version: false,
     help: false
   }
   const positional: string[] = []
@@ -122,6 +156,10 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--help':
         args.help = true
         break
+      case '-v':
+      case '--version':
+        args.version = true
+        break
       case '-p':
       case '--print':
         if (!args.modeExplicit) args.mode = 'text'
@@ -132,7 +170,15 @@ export function parseArgs(argv: string[]): CliArgs {
         break
       case '-i':
       case '--interactive':
+      case '-tui':
+      case '--tui':
         args.interactive = true
+        break
+      case '--local':
+        args.local = true
+        break
+      case '--choose':
+        args.choose = true
         break
       case '--extension':
         args.extensions.push(takeValue(token))
@@ -140,16 +186,18 @@ export function parseArgs(argv: string[]): CliArgs {
       case '--thinking':
         args.thinking = true
         break
+      case '--reasoning-effort':
+        args.reasoningEffort = parseReasoningEffort(takeValue(token), '--reasoning-effort')
+        break
       case '--show-tools':
         args.showTools = true
         break
       case '--max-turns': {
-        const raw = takeValue(token)
-        const n = Number(raw)
-        if (!Number.isInteger(n) || n < 1) {
-          throw new Error(`Invalid --max-turns "${raw}"; expected a positive integer`)
-        }
-        args.maxTurns = n
+        args.maxTurns = parsePositiveInteger(takeValue(token), '--max-turns')
+        break
+      }
+      case '--context-window': {
+        args.contextWindow = parsePositiveInteger(takeValue(token), '--context-window')
         break
       }
       case '--no-api-key':
@@ -195,6 +243,38 @@ export function parseArgs(argv: string[]): CliArgs {
   const prompt = positional.join(' ').trim()
   if (prompt !== '') args.prompt = prompt
   return args
+}
+
+function parsePositiveInteger(raw: string, flag: string): number {
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n < 1) {
+    throw new Error(`Invalid ${flag} "${raw}"; expected a positive integer`)
+  }
+  return n
+}
+
+function readCliVersion(): string {
+  const raw = readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+  const parsed = JSON.parse(raw) as { version?: unknown }
+  return typeof parsed.version === 'string' ? parsed.version : '0.0.0'
+}
+
+function parseContextWindowEnv(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined
+  return parsePositiveInteger(raw.trim(), 'KERN_CONTEXT_WINDOW')
+}
+
+async function resolveModelContextWindow(
+  connection: { modelId: string; baseUrl: string },
+  explicitContextWindow: number | undefined
+): Promise<number> {
+  return (
+    explicitContextWindow ??
+    parseContextWindowEnv(process.env.KERN_CONTEXT_WINDOW) ??
+    (await detectLocalModelContextWindow(connection.baseUrl, connection.modelId)) ??
+    resolveKnownModelContextWindow(connection.modelId) ??
+    DEFAULT_CONTEXT_WINDOW
+  )
 }
 
 async function listModels(baseUrl: string, apiKey: string): Promise<number> {
@@ -247,27 +327,104 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     process.stdout.write(HELP_TEXT)
     return 0
   }
+  if (args.version) {
+    process.stdout.write(`kern ${readCliVersion()}\n`)
+    return 0
+  }
+  if (args.choose) {
+    if (args.prompt !== undefined || args.mode === 'json' || args.listModels) {
+      process.stderr.write(
+        'Error: --choose 只能用于交互 TUI 模式，不能与 -p / --json / --list-models 同用。\n'
+      )
+      return 1
+    }
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      process.stderr.write(
+        'Error: --choose 需要交互终端（TTY）；非交互环境请改用 --local / --model / --reasoning-effort。\n'
+      )
+      return 1
+    }
+  }
+
   const wantsInteractive =
-    args.interactive || (!args.prompt && process.stdin.isTTY && process.stdout.isTTY)
+    args.interactive || args.choose || (!args.prompt && process.stdin.isTTY && process.stdout.isTTY)
   if (!args.prompt && !args.listModels && !wantsInteractive) {
     process.stderr.write(`${HELP_TEXT}`)
     return 1
   }
 
-  const modelId = args.model ?? process.env.KERN_MODEL ?? process.env.DEFAULT_MODEL ?? 'gpt-4o-mini'
-  const baseUrl =
-    args.baseUrl ??
-    process.env.KERN_BASE_URL ??
-    process.env.OPENAI_BASE_URL ??
-    'https://api.openai.com/v1'
-  // 传空字符串可阻断 openai-compatible 内部对 OPENAI_API_KEY 的兜底读取。
-  const apiKey = args.noApiKey
-    ? ''
-    : (args.apiKey ?? process.env.KERN_API_KEY ?? process.env.OPENAI_API_KEY ?? '')
+  const connectionEnv = {
+    KERN_MODEL: process.env.KERN_MODEL,
+    DEFAULT_MODEL: process.env.DEFAULT_MODEL,
+    KERN_BASE_URL: process.env.KERN_BASE_URL,
+    OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
+    KERN_API_KEY: process.env.KERN_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    LOCAL_MODEL: process.env.LOCAL_MODEL,
+    LOCAL_BASE_URL: process.env.LOCAL_BASE_URL
+  }
+  const connectionOverrides = {
+    noApiKey: args.noApiKey,
+    ...(args.model !== undefined ? { model: args.model } : {}),
+    ...(args.baseUrl !== undefined ? { baseUrl: args.baseUrl } : {}),
+    ...(args.apiKey !== undefined ? { apiKey: args.apiKey } : {})
+  }
+  const nonLocalConnection = resolveConnectionConfig(
+    { local: false, ...connectionOverrides },
+    connectionEnv
+  )
+  const localConnection = resolveConnectionConfig(
+    { local: true, ...connectionOverrides },
+    connectionEnv
+  )
+  const primaryConnection = args.local ? localConnection : nonLocalConnection
 
   if (args.listModels) {
-    return listModels(baseUrl, apiKey)
+    return listModels(primaryConnection.baseUrl, primaryConnection.apiKey)
   }
+
+  const initialReasoningEffort =
+    args.reasoningEffort ?? parseReasoningEffortEnv(process.env.KERN_REASONING_EFFORT)
+  let connection = primaryConnection
+  let contextWindow: number
+  let reasoningEffort: ReasoningEffort | undefined = initialReasoningEffort
+
+  if (args.choose) {
+    const defaultContextWindow = await resolveModelContextWindow(
+      nonLocalConnection,
+      args.contextWindow
+    )
+    const localContextWindow = await resolveModelContextWindow(localConnection, args.contextWindow)
+    const picked = await mountStartupPicker({
+      models: [
+        {
+          id: 'default',
+          label: nonLocalConnection.modelId,
+          detail: `${nonLocalConnection.baseUrl} · ctx ${Math.max(1, Math.round(defaultContextWindow / 1000))}k`
+        },
+        {
+          id: 'local',
+          label: localConnection.modelId,
+          detail: `${localConnection.baseUrl} · ctx ${Math.max(1, Math.round(localContextWindow / 1000))}k`
+        }
+      ],
+      initialModelId: args.local ? 'local' : 'default',
+      ...(initialReasoningEffort !== undefined ? { initialReasoningEffort } : {})
+    })
+    if (!picked) return 0
+    if (picked.modelId === 'local') {
+      connection = localConnection
+      contextWindow = localContextWindow
+    } else {
+      connection = nonLocalConnection
+      contextWindow = defaultContextWindow
+    }
+    reasoningEffort = picked.reasoningEffort
+  } else {
+    contextWindow = await resolveModelContextWindow(connection, args.contextWindow)
+  }
+
+  const { modelId, baseUrl, apiKey } = connection
 
   const sessionManager = args.session ? SessionManager.open(resolve(args.session)) : undefined
   const cwd = args.cwd
@@ -302,7 +459,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   const providerConfig = { baseUrl, apiKey }
   const provider = openaiCompatibleProvider(providerConfig)
   const models = createModels([provider])
-  const model: Model = openaiCompatibleModel(modelId, providerConfig)
+  const model: Model = openaiCompatibleModel(modelId, providerConfig, { contextWindow })
   const maxTurns = args.maxTurns
   let turnCount = 0
   let maxTurnsStopped = false
@@ -334,7 +491,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   const session = new AgentSession({
     cwd,
     model,
-    streamFn: (streamModel, context, options) => models.stream(streamModel, context, options),
+    streamFn: (streamModel, context, options) =>
+      models.stream(
+        streamModel,
+        context,
+        reasoningEffort === undefined ? options : { ...options, reasoningEffort }
+      ),
     sessionManager: resolvedSessionManager,
     tools: extensionRunner ? [...createTools(cwd), ...extensionRunner.getTools()] : undefined,
     agentOptions: beforeToolCall ? { beforeToolCall } : undefined
@@ -362,6 +524,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     if (wantsInteractive) {
       const interactiveResult = await runInteractiveMode(session, {
         ...(args.prompt !== undefined ? { initialPrompt: args.prompt } : {}),
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
         extensionRunner,
         onControllerReady: (controller) => {
           refreshExtensionsUi = () => controller.refreshExtensions()

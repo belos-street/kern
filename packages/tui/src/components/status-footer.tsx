@@ -23,12 +23,13 @@ export function StatusFooter(props: StatusFooterProps) {
   const secondLine =
     props.cwdLabel +
     (props.gitBranch ? ` (${props.gitBranch})` : '') +
+    (props.reasoningEffort ? ` · 思考 ${props.reasoningEffort}` : '') +
     ` · 扩展 ${props.extensionCount} 个`
   const st = props.extensionStatuses.map((s) => s.text).join('  ')
   const secondLineFull = st === '' ? secondLine : `${secondLine} · ${st}`
 
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" width="100%">
       <Box justifyContent="space-between" width="100%">
         <Box flexDirection="row">
           <Text>
@@ -36,7 +37,7 @@ export function StatusFooter(props: StatusFooterProps) {
             <Text color={contextColor(props)}>{contextLabel(props)}</Text>
           </Text>
         </Box>
-        <Text color="cyan">{props.modelId}</Text>
+        <Text color="cyan">{`  ${props.modelId}`}</Text>
       </Box>
       <Text dimColor>{secondLineFull}</Text>
     </Box>
