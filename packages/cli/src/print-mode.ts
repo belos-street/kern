@@ -81,10 +81,7 @@ export async function runPrintMode(
   const unsubscribe = session.subscribe((event) => {
     if (options.mode === 'json') {
       writeOut(`${JSON.stringify(toJsonEvent(event))}\n`)
-      return
-    }
-
-    if (event.type === 'message_update') {
+    } else if (event.type === 'message_update') {
       const inner = event.assistantMessageEvent
       if (inner.type === 'thinking_delta' && options.thinking) {
         if (!inThinking) {
@@ -103,11 +100,11 @@ export async function runPrintMode(
       }
     }
 
-    if (options.showTools && event.type === 'tool_execution_start') {
+    if (options.mode !== 'json' && options.showTools && event.type === 'tool_execution_start') {
       writeErr(`${DIM}▸ ${event.toolName} ${formatToolPreview(event.args)}${RESET}\n`)
       return
     }
-    if (options.showTools && event.type === 'tool_execution_end') {
+    if (options.mode !== 'json' && options.showTools && event.type === 'tool_execution_end') {
       const mark = event.isError ? '✗' : '✓'
       const tail = event.isError ? ' (失败)' : ''
       writeErr(`${mark} ${event.toolName} ${event.durationMs ?? 0}ms${tail}\n`)
@@ -134,7 +131,7 @@ export async function runPrintMode(
   closeThinking()
   if (options.mode === 'text' && wroteText) writeOut('\n')
   if (errorMessage) {
-    writeErr(`Error: ${errorMessage}\n`)
+    if (options.mode === 'text') writeErr(`Error: ${errorMessage}\n`)
     return { exitCode: 1 }
   }
   if (aborted) return { exitCode: 130 }

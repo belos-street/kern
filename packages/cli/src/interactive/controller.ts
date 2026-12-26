@@ -290,14 +290,62 @@ export class InteractiveController {
         return
       }
       case 'message_update':
-      case 'message_end':
       case 'tool_execution_start':
       case 'tool_execution_end':
         this.applyGroupEvent(event)
         return
+      case 'message_end': {
+        const message = event.message
+        if (
+          message.role === 'assistant' &&
+          (message.stopReason === 'error' || message.stopReason === 'aborted')
+        ) {
+          this.applyAssistantTerminalEvent(event)
+          return
+        }
+        this.applyGroupEvent(event)
+        return
+      }
       default:
         return
     }
+  }
+
+  private applyAssistantTerminalEvent(event: Extract<AgentEvent, { type: 'message_end' }>): void {
+    const message = event.message
+    if (message.role !== 'assistant') return
+
+    const targetIndex = this.activeAssistantIndex
+    const target = this.entries[targetIndex]
+    if (this.currentGroup && target && target.role === 'assistant') {
+      this.currentGroup = applyAgentEvent(this.currentGroup, event)
+      if (this.currentGroup.blocks.length === 0) {
+        this.entries = this.entries.filter((_, index) => index !== targetIndex)
+        this.currentGroup = null
+        this.activeAssistantIndex = -1
+      } else {
+        const updatedEntry = { ...target, blocks: this.currentGroup.blocks }
+        this.entries = [
+          ...this.entries.slice(0, targetIndex),
+          updatedEntry,
+          ...this.entries.slice(targetIndex + 1)
+        ]
+      }
+    }
+
+    if (message.stopReason === 'error') {
+      const model = this.session.model
+      const baseUrl = model.baseUrl || '未配置'
+      this.overlay = {
+        title: `模型请求失败 · ${model.id}`,
+        lines: [
+          message.errorMessage ?? '模型返回了未知错误',
+          `模型：${model.id} · 端点：${baseUrl}`,
+          '请检查网络连接、API Key，或确认本地模型服务是否已启动。'
+        ]
+      }
+    }
+    this.emit()
   }
 
   private applyGroupEvent(

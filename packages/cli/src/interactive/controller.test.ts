@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fauxProvider, openaiCompatibleModel } from '@kern/ai'
-import type { FauxResponse } from '@kern/ai'
+import { createAssistantMessageEventStream, fauxProvider, openaiCompatibleModel } from '@kern/ai'
+import type { AssistantMessage, FauxResponse } from '@kern/ai'
 import { AgentSession } from '../agent-session.ts'
 import { ExtensionRunner } from '../extensions/runner.ts'
 import { SessionManager } from '../session-manager.ts'
@@ -20,6 +20,42 @@ function createHarness(responses: FauxResponse[]) {
     cwd: dir,
     model,
     streamFn: (m, ctx, opts) => provider.stream(m, ctx, opts),
+    sessionManager: SessionManager.inMemory(dir)
+  })
+  return { session, dir }
+}
+
+function createPartialErrorHarness(content: string, errorMessage: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'kern-ctrl-test-'))
+  dirs.push(dir)
+  const model = openaiCompatibleModel('faux-model', { baseUrl: 'http://localhost/v1' })
+  const streamFn = () => {
+    const stream = createAssistantMessageEventStream()
+    const output: AssistantMessage = {
+      role: 'assistant',
+      content: [],
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+      stopReason: 'stop',
+      timestamp: Date.now()
+    }
+    void (async () => {
+      stream.push({ type: 'start', partial: output })
+      output.content.push({ type: 'text', text: content })
+      stream.push({ type: 'text_start', contentIndex: 0, partial: output })
+      stream.push({ type: 'text_delta', contentIndex: 0, delta: content, partial: output })
+      output.stopReason = 'error'
+      output.errorMessage = errorMessage
+      stream.push({ type: 'error', reason: 'error', error: output })
+    })()
+    return stream
+  }
+  const session = new AgentSession({
+    cwd: dir,
+    model,
+    streamFn,
     sessionManager: SessionManager.inMemory(dir)
   })
   return { session, dir }
@@ -58,6 +94,66 @@ describe('InteractiveController', () => {
     expect(state.footer.modelId).toBe('faux-model')
     expect(state.footer.inputTokens).toBe(123)
 
+    controller.dispose()
+  })
+
+  test('model errors surface as overlay and remove empty assistant placeholder', async () => {
+    const { session } = createHarness([
+      {
+        stopReason: 'error',
+        errorMessage: 'Unable to connect. Is the computer able to access the url?'
+      }
+    ])
+    const controller = new InteractiveController(session, { cwdLabel: '~/p' })
+
+    await controller.submit('你好')
+    const state = controller.getViewState()
+
+    expect(state.isStreaming).toBe(false)
+    expect(state.entries).toHaveLength(1)
+    expect(state.entries[0]?.role).toBe('user')
+    expect(state.overlay?.title).toContain('模型请求失败')
+    expect(state.overlay?.title).toContain('faux-model')
+    const lines = state.overlay?.lines.join('\n') ?? ''
+    expect(lines).toContain('Unable to connect. Is the computer able to access the url?')
+    expect(lines).toContain('端点：http://localhost/v1')
+    expect(lines).toContain('本地模型服务是否已启动')
+    controller.dispose()
+  })
+
+  test('model errors after partial output keep streamed text and show error overlay', async () => {
+    const { session } = createPartialErrorHarness('已经输出的半截内容', 'connection reset')
+    const controller = new InteractiveController(session, { cwdLabel: '~/p' })
+
+    await controller.submit('你好')
+    const state = controller.getViewState()
+
+    expect(state.entries).toHaveLength(2)
+    const assistantEntry = state.entries.find((e) => e.role === 'assistant')
+    expect(assistantEntry && assistantEntry.role === 'assistant').toBe(true)
+    if (assistantEntry && assistantEntry.role === 'assistant') {
+      expect(
+        assistantEntry.blocks.some(
+          (b) => b.kind === 'text' && b.text.includes('已经输出的半截内容')
+        )
+      ).toBe(true)
+    }
+    expect(state.overlay?.lines.join('\n')).toContain('connection reset')
+    controller.dispose()
+  })
+
+  test('aborted model response removes empty placeholder without error overlay', async () => {
+    const { session } = createHarness([
+      { stopReason: 'aborted', errorMessage: 'Request was aborted' }
+    ])
+    const controller = new InteractiveController(session, { cwdLabel: '~/p' })
+
+    await controller.submit('你好')
+    const state = controller.getViewState()
+
+    expect(state.overlay).toBeNull()
+    expect(state.entries).toHaveLength(1)
+    expect(state.entries[0]?.role).toBe('user')
     controller.dispose()
   })
 

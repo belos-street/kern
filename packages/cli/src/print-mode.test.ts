@@ -75,6 +75,56 @@ describe('runPrintMode', () => {
     session.dispose()
   })
 
+  test('json mode reports model errors through exit code while keeping stdout JSON-only', async () => {
+    const session = createSession([{ stopReason: 'error', errorMessage: 'boom' }])
+    const stdout: string[] = []
+    const stderr: string[] = []
+
+    const result = await runPrintMode(session, {
+      mode: 'json',
+      prompt: 'hi',
+      stdout: (chunk) => stdout.push(chunk),
+      stderr: (chunk) => stderr.push(chunk)
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(stderr).toEqual([])
+    const events = stdout
+      .join('')
+      .trim()
+      .split('\n')
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            type: string
+            message?: { role?: string; errorMessage?: string }
+          }
+      )
+    const end = events.find(
+      (event) => event.type === 'message_end' && event.message?.role === 'assistant'
+    )
+    expect(end?.message?.errorMessage).toBe('boom')
+    session.dispose()
+  })
+
+  test('json mode aborted runs exit with code 130', async () => {
+    const session = createSession([{ stopReason: 'aborted', errorMessage: 'Request was aborted' }])
+    const stdout: string[] = []
+    const stderr: string[] = []
+
+    const result = await runPrintMode(session, {
+      mode: 'json',
+      prompt: 'hi',
+      stdout: (chunk) => stdout.push(chunk),
+      stderr: (chunk) => stderr.push(chunk)
+    })
+
+    expect(result.exitCode).toBe(130)
+    expect(stderr).toEqual([])
+    expect(stdout.join('')).toContain('message_end')
+    session.dispose()
+  })
+
   test('json mode emits one JSON event per line with tool execution events', async () => {
     const echoTool: AgentTool<{ value: string }> = {
       name: 'echo',
