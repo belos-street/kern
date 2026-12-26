@@ -193,10 +193,10 @@ type AssistantBlock =
 | T1 | 统计纯函数：`packages/cli/src/interactive/stats-provider.ts` + `.test.ts` | 本地 Qwen | `--max-turns 15` | [x] |
 | T2 | 事件归约器：`packages/cli/src/interactive/adapter.ts` + `.test.ts` | 本地 Qwen | `--max-turns 20` | [x] |
 | T3a | `@kern/tui` 包脚手架与 Ink 依赖安装 + 冒烟测试（依赖与 tsconfig 不走模型） | 强模型执行固定脚本 | - | [x] |
-| T3b | 思考块组件：`packages/tui/src/ThinkingBlock.tsx` + `.test.tsx`（测试由强模型写契约，实现由本地 Qwen 写） | 本地 Qwen + 强模型测试 | `--max-turns 12` | [x] |
-| T3c | 状态栏组件：`packages/tui/src/StatusFooter.tsx` + `.test.tsx`（测试由强模型写契约，实现由本地 Qwen 写） | 本地 Qwen + 强模型测试 | `--max-turns 12` | [x] |
+| T3b | 思考块组件：`packages/tui/src/components/thinking-block.tsx` + `.test.tsx`（测试由强模型写契约，实现由本地 Qwen 写） | 本地 Qwen + 强模型测试 | `--max-turns 12` | [x] |
+| T3c | 状态栏组件：`packages/tui/src/components/status-footer.tsx` + `.test.tsx`（测试由强模型写契约，实现由本地 Qwen 写） | 本地 Qwen + 强模型测试 | `--max-turns 12` | [x] |
 | T4 | 最小扩展运行时（纯内存聚合版）：`packages/cli/src/extensions/runner.ts` + `.test.ts`（强模型写测试契约） | 本地 Qwen 一次通过 | `--max-turns 10` | [x] |
-| T5 | 输入框组件：`packages/tui/src/EditorInput.tsx` + `.test.tsx`（强模型写测试契约） | 本地 Qwen 一次通过 | `--max-turns 10` | [x] |
+| T5 | 输入框组件：`packages/tui/src/components/editor-input.tsx` + `.test.tsx`（强模型写测试契约） | 本地 Qwen 一次通过 | `--max-turns 10` | [x] |
 | T6 | `<App>` 外壳与 `interactive` 模式接线：跨包集成与生命周期 | 强模型写（并修复真实 PTY 实测问题） | - | [x] |
 | T7 | 全量验收 + 真实 PTY 端到端测试（本地 Qwen + 扩展工具 + `/plugins` + 退出码 0） | 强模型执行 | - | [x] |
 
@@ -406,8 +406,8 @@ bun run typecheck
 
 ### T3b · `<ThinkingBlock>` 思考块组件（本地 Qwen 写）
 
-- **白名单**：只准新建 `packages/tui/src/ThinkingBlock.tsx` 与 `packages/tui/src/ThinkingBlock.test.tsx`；只准在 `packages/tui/src/index.ts` **末尾追加一行**导出，不得改动该文件其他内容。
-- **硬验收**：`bun test packages/tui/src/ThinkingBlock.test.tsx && bun run typecheck`
+- **白名单**：只准新建 `packages/tui/src/components/thinking-block.tsx` 与 `packages/tui/src/components/thinking-block.test.tsx`；只准在 `packages/tui/src/index.ts` **末尾追加一行**导出，不得改动该文件其他内容。
+- **硬验收**：`bun test packages/tui/src/components/thinking-block.test.tsx && bun run typecheck`
 
 复制执行：
 
@@ -422,9 +422,9 @@ bun run cli \
   --max-turns 15 \
   --cwd /Users/belos/code/personal/kern \
   -p '你是 React Ink 工程师。任务：为 @kern/tui 包实现思考块组件，严格限制文件改动范围：
-1. 新建 packages/tui/src/ThinkingBlock.tsx
-2. 新建 packages/tui/src/ThinkingBlock.test.tsx
-3. 只允许在 packages/tui/src/index.ts 文件末尾追加一行 export { ThinkingBlock } from "./ThinkingBlock.tsx"，禁止改动 index.ts 的其他行，禁止改任何其他文件。
+1. 新建 packages/tui/src/components/thinking-block.tsx
+2. 新建 packages/tui/src/components/thinking-block.test.tsx
+3. 只允许在 packages/tui/src/index.ts 文件末尾追加一行 export { ThinkingBlock } from "./components/thinking-block.tsx"，禁止改动 index.ts 的其他行，禁止改任何其他文件。
 
 技术要求：
 - 从 react 导入需要的 React 语法（项目 tsconfig 已配 jsx react-jsx），从 ink 导入 Box 和 Text；不要用任何 emoji。
@@ -435,7 +435,7 @@ bun run cli \
   · 否则行内容为 `▸ 已思考 · ${props.text.length} 字（Tab 展开）`。
 - 禁止 import @kern/cli 或 @kern/agent。
 
-测试文件用 bun:test 与 ink-testing-library 的 render（import { render } from "ink-testing-library"），每次 render 后记得 app.unmount()，断言 app.lastFrame()：1) expanded=true 时输出包含完整思考文本；2) expanded=false 且 durationMs=3200 时包含 3.2s 与字数；3) expanded=false 无 durationMs 时不包含 s 秒数而是字数；4) text 为空且 expanded=true 不抛错。运行 bun test packages/tui/src/ThinkingBlock.test.tsx 确保全部通过。
+测试文件用 bun:test 与 ink-testing-library 的 render（import { render } from "ink-testing-library"），每次 render 后记得 app.unmount()，断言 app.lastFrame()：1) expanded=true 时输出包含完整思考文本；2) expanded=false 且 durationMs=3200 时包含 3.2s 与字数；3) expanded=false 无 durationMs 时不包含 s 秒数而是字数；4) text 为空且 expanded=true 不抛错。运行 bun test packages/tui/src/components/thinking-block.test.tsx 确保全部通过。
 
 代码风格硬约束：单引号、无分号、禁止尾逗号（trailingComma: none）、相对 import 显式带 .ts 或 .tsx 后缀（如 "./adapter.ts"）；文件写完后必须先运行 bun run format，再运行指定测试，最后运行 bun run check（含 typecheck/lint/format:check/test）全部通过才算完成'
 ```
@@ -443,7 +443,7 @@ bun run cli \
 **跑完自检**：
 
 ```bash
-bun test packages/tui/src/ThinkingBlock.test.tsx && bun run typecheck
+bun test packages/tui/src/components/thinking-block.test.tsx && bun run typecheck
 git diff packages/tui/src/index.ts
 git status --short
 ```
@@ -456,8 +456,8 @@ git status --short
 
 ### T3c · `<StatusFooter>` 状态栏组件（本地 Qwen 写）
 
-- **白名单**：新建 `packages/tui/src/StatusFooter.tsx` 与 `packages/tui/src/StatusFooter.test.tsx`；只在 `packages/tui/src/index.ts` 末尾追加一行导出。
-- **硬验收**：`bun test packages/tui/src/StatusFooter.test.tsx && bun run typecheck`
+- **白名单**：新建 `packages/tui/src/components/status-footer.tsx` 与 `packages/tui/src/components/status-footer.test.tsx`；只在 `packages/tui/src/index.ts` 末尾追加一行导出。
+- **硬验收**：`bun test packages/tui/src/components/status-footer.test.tsx && bun run typecheck`
 
 复制执行：
 
@@ -472,9 +472,9 @@ bun run cli \
   --max-turns 15 \
   --cwd /Users/belos/code/personal/kern \
   -p '你是 React Ink 工程师。任务：为 @kern/tui 实现两行状态栏组件，严格限制文件范围：
-1. 新建 packages/tui/src/StatusFooter.tsx
-2. 新建 packages/tui/src/StatusFooter.test.tsx
-3. 只允许在 packages/tui/src/index.ts 末尾追加一行 export { StatusFooter } from "./StatusFooter.tsx"，不改 index.ts 其他行，不改其他文件。不要 import @kern/cli。
+1. 新建 packages/tui/src/components/status-footer.tsx
+2. 新建 packages/tui/src/components/status-footer.test.tsx
+3. 只允许在 packages/tui/src/index.ts 末尾追加一行 export { StatusFooter } from "./components/status-footer.tsx"，不改 index.ts 其他行，不改其他文件。不要 import @kern/cli。
 
 组件契约（精确导出）：
 export interface StatusFooterProps {
@@ -498,7 +498,7 @@ export function StatusFooter(props: StatusFooterProps)
 - 第 2 行：<Text dimColor>…</Text>，内容为：props.cwdLabel +（props.gitBranch 存在时拼 ` (${props.gitBranch})`）+ ` · 扩展 ${props.extensionCount} 个`，再取 props.extensionStatuses.map(s => s.text).join("  ") 得到 statusText，若 statusText 非空则末尾追加 ` · ${statusText}`。
 - 不用 emoji（箭头 ↑ ↓ 属于普通符号可以用）。
 
-测试用 ink-testing-library 的 render 并 unmount，断言：cacheHitRate 为 null 时 frame 含 CH— 且不含 CH0；cacheHitRate=65 时含 CH65.0%；extensionCount=2 且 extensionStatuses=[{key:"mcp", text:"mcp: 3 servers"}] 时第二行含 `扩展 2 个` 和 `mcp: 3 servers`；modelId 显示在输出里。运行 bun test packages/tui/src/StatusFooter.test.tsx 直到通过。
+测试用 ink-testing-library 的 render 并 unmount，断言：cacheHitRate 为 null 时 frame 含 CH— 且不含 CH0；cacheHitRate=65 时含 CH65.0%；extensionCount=2 且 extensionStatuses=[{key:"mcp", text:"mcp: 3 servers"}] 时第二行含 `扩展 2 个` 和 `mcp: 3 servers`；modelId 显示在输出里。运行 bun test packages/tui/src/components/status-footer.test.tsx 直到通过。
 
 代码风格硬约束：单引号、无分号、禁止尾逗号（trailingComma: none）、相对 import 显式带 .ts 或 .tsx 后缀（如 "./adapter.ts"）；文件写完后必须先运行 bun run format，再运行指定测试，最后运行 bun run check（含 typecheck/lint/format:check/test）全部通过才算完成'
 ```
@@ -506,7 +506,7 @@ export function StatusFooter(props: StatusFooterProps)
 **跑完自检**：
 
 ```bash
-bun test packages/tui/src/StatusFooter.test.tsx && bun run typecheck
+bun test packages/tui/src/components/status-footer.test.tsx && bun run typecheck
 git status --short
 ```
 
@@ -586,8 +586,8 @@ git status --short
 
 ### T5 · `<EditorInput>` 输入框组件（本地 Qwen 写）
 
-- **白名单**：新建 `packages/tui/src/EditorInput.tsx` 与 `packages/tui/src/EditorInput.test.tsx`；只在 `packages/tui/src/index.ts` 末尾追加一行导出。
-- **硬验收**：`bun test packages/tui/src/EditorInput.test.tsx && bun run typecheck`
+- **白名单**：新建 `packages/tui/src/components/editor-input.tsx` 与 `packages/tui/src/components/editor-input.test.tsx`；只在 `packages/tui/src/index.ts` 末尾追加一行导出。
+- **硬验收**：`bun test packages/tui/src/components/editor-input.test.tsx && bun run typecheck`
 
 复制执行：
 
@@ -602,9 +602,9 @@ bun run cli \
   --max-turns 18 \
   --cwd /Users/belos/code/personal/kern \
   -p '你是 React Ink 工程师。任务：实现底部单行输入框组件，严格限制文件范围：
-1. 新建 packages/tui/src/EditorInput.tsx
-2. 新建 packages/tui/src/EditorInput.test.tsx
-3. 只允许在 packages/tui/src/index.ts 末尾追加一行 export { EditorInput } from "./EditorInput.tsx"，不改 index.ts 其他行，不改其他文件，不引新依赖（只能用已安装的 react 和 ink）。
+1. 新建 packages/tui/src/components/editor-input.tsx
+2. 新建 packages/tui/src/components/editor-input.test.tsx
+3. 只允许在 packages/tui/src/index.ts 末尾追加一行 export { EditorInput } from "./components/editor-input.tsx"，不改 index.ts 其他行，不改其他文件，不引新依赖（只能用已安装的 react 和 ink）。
 
 精确契约：
 export interface EditorInputProps {
@@ -624,7 +624,7 @@ export function EditorInput(props: EditorInputProps)
   · 若 key.downArrow 为 true：若 historyIndex >= 0，historyIndex + 1 >= history.length 时重置 historyIndex 为 -1 并清空 value，否则 historyIndex 加 1 并取对应 history 值。
   · 其余普通可打印输入（input 非空且不以控制字符开头）直接拼到 value 末尾。
 - 渲染：<Box borderStyle="round" borderColor={props.disabled ? "gray" : "cyan"} paddingX={1}><Text color={props.disabled ? "gray" : "green"}>❯ </Text><Text>{props.valueDisplay ?? ...}</Text></Box> 不需要 valueDisplay 字段——直接渲染 value，当 value 为空且 props.placeholder 存在时显示 <Text dimColor>{props.placeholder}</Text>，否则显示 <Text>{value}</Text>。
-- 测试用 bun:test 与 ink-testing-library 的 render，注意 ink 的 useInput 在非 TTY 模拟时依赖传入 props 或 ink-testing-library 自带 stdin（ink-testing-library 的 render 默认提供模拟 stdin，调用 app.stdin.write("abc") 发送字符、app.stdin.write("\r") 模拟回车、app.stdin.write("\u007F") 模拟删除键；注意每次 write 后等微任务 await new Promise(r => setTimeout(r, 10)) 再读状态或断言 onSubmit 调用记录）。用测试断言：输入 abc 后回车触发 onSubmit("abc") 一次；纯空格回车不触发 onSubmit；空输入不触发。运行 bun test packages/tui/src/EditorInput.test.tsx 直到通过。
+- 测试用 bun:test 与 ink-testing-library 的 render，注意 ink 的 useInput 在非 TTY 模拟时依赖传入 props 或 ink-testing-library 自带 stdin（ink-testing-library 的 render 默认提供模拟 stdin，调用 app.stdin.write("abc") 发送字符、app.stdin.write("\r") 模拟回车、app.stdin.write("\u007F") 模拟删除键；注意每次 write 后等微任务 await new Promise(r => setTimeout(r, 10)) 再读状态或断言 onSubmit 调用记录）。用测试断言：输入 abc 后回车触发 onSubmit("abc") 一次；纯空格回车不触发 onSubmit；空输入不触发。运行 bun test packages/tui/src/components/editor-input.test.tsx 直到通过。
 
 代码风格硬约束：单引号、无分号、禁止尾逗号（trailingComma: none）、相对 import 显式带 .ts 或 .tsx 后缀（如 "./adapter.ts"）；文件写完后必须先运行 bun run format，再运行指定测试，最后运行 bun run check（含 typecheck/lint/format:check/test）全部通过才算完成'
 ```
@@ -632,7 +632,7 @@ export function EditorInput(props: EditorInputProps)
 **跑完自检**：
 
 ```bash
-bun test packages/tui/src/EditorInput.test.tsx && bun run typecheck
+bun test packages/tui/src/components/editor-input.test.tsx && bun run typecheck
 git status --short
 ```
 
@@ -660,17 +660,17 @@ bun run cli \
   --thinking --show-tools \
   --max-turns 25 \
   --cwd /Users/belos/code/personal/kern \
-  -p '你是 TypeScript + Ink 工程师。任务：实现交互模式外壳，先读 packages/cli/src/agent-session.ts、packages/cli/src/interactive/adapter.ts、packages/tui/src/ChatView 不存在则自己建、packages/tui/src/index.ts 看已有组件导出，以及 docs/upgrade/tui.md 第三、四节。
+  -p '你是 TypeScript + Ink 工程师。任务：实现交互模式外壳，先读 packages/cli/src/agent-session.ts、packages/cli/src/interactive/adapter.ts、packages/tui/src/components/chat-view.tsx 不存在则自己建、packages/tui/src/index.ts 看已有组件导出，以及 docs/upgrade/tui.md 第三、四节。
 只准创建/修改以下文件：
-- 新建 packages/tui/src/App.tsx 与 packages/tui/src/App.test.tsx（并在 packages/tui/src/index.ts 末尾导出 App 及 ChatView 相关组件，允许新建 packages/tui/src/ChatView.tsx）
+- 新建 packages/tui/src/components/app.tsx 与 packages/tui/src/components/app.test.tsx（并在 packages/tui/src/index.ts 末尾导出 App 及 ChatView 相关组件，允许新建 packages/tui/src/components/chat-view.tsx）
 - 新建 packages/cli/src/modes/interactive-mode.ts
 - 修改 packages/cli/src/cli.ts（只准新增 --interactive / 默认 TTY 进入 interactive 的参数接线与 Help 文本，不改动 print/json 现有逻辑）与 packages/cli/src/index.ts（导出新函数）
-禁止改 packages/agent 和 packages/ai，禁止把 @kern/cli 引入 @kern/tui（App.tsx 只能收 props 和回调，通过回调接收 AgentEvent 数据转换后的 props）。
+禁止改 packages/agent 和 packages/ai，禁止把 @kern/cli 引入 @kern/tui（app.tsx 只能收 props 和回调，通过回调接收 AgentEvent 数据转换后的 props）。
 
 功能要求：
-1. App.tsx props 包含 blocks（用结构类型或本地定义与 cli adapter 兼容的 Block 类型）、thinkingMode（"auto" | "expand" | "hide"）、isStreaming、statusFooterProps、onSubmit(text, isSteer)、onAbort()、onExit()。渲染 ChatView 列表（thinking 块按 thinkingMode 决定 expanded：auto 时 status === "streaming" 才展开；expand 全展开；hide 时若有 thinking 块只渲染折叠行）与底部 EditorInput（disabled 由 isStreaming 决定但运行中允许输入提交 steer：onSubmit(text, isStreaming)）。使用 useInput 监听 Esc（key.escape）触发 onAbort()。使用测试覆盖 auto 模式下 streaming 展开、done 折叠，以及按 escape 调用 onAbort。
+1. app.tsx props 包含 blocks（用结构类型或本地定义与 cli adapter 兼容的 Block 类型）、thinkingMode（"auto" | "expand" | "hide"）、isStreaming、statusFooterProps、onSubmit(text, isSteer)、onAbort()、onExit()。渲染 ChatView 列表（thinking 块按 thinkingMode 决定 expanded：auto 时 status === "streaming" 才展开；expand 全展开；hide 时若有 thinking 块只渲染折叠行）与底部 EditorInput（disabled 由 isStreaming 决定但运行中允许输入提交 steer：onSubmit(text, isStreaming)）。使用 useInput 监听 Esc（key.escape）触发 onAbort()。使用测试覆盖 auto 模式下 streaming 展开、done 折叠，以及按 escape 调用 onAbort。
 2. interactive-mode.ts 导出 runInteractiveMode(session, options)：若 !process.stdin.isTTY 直接调用 runPrintMode 回落；否则订阅 session.subscribe 事件，用 adapter 的 applyAgentEvent 维护状态并用 30ms 定时缓冲批量触发更新，使用 ink 的 render 挂载 App；监听输入回车：若 session.agent.state.isStreaming 则 session.agent.steer(userMsg) 否则 void session.prompt(text)；/thinking 切换 thinkingMode，/plugins 显示当前已加载扩展文本列表，/exit 退出；组件卸载时 unmount 并 unsubscribe。交互控制器逻辑尽量抽纯函数或用 faux AgentSession 写基础测试验证非 TTY 回落路径不挂载 Ink。
-运行 bun test packages/tui/src/App.test.tsx 和 bun run typecheck 确保通过。'
+运行 bun test packages/tui/src/components/app.test.tsx 和 bun run typecheck 确保通过。'
 ```
 
 **Review 点（对我说「Review T6」）**：

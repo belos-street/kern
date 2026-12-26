@@ -37,7 +37,7 @@
 | | `src/modes/interactive-mode.ts` | 交互模式入口（TTY 挂载 Ink，非 TTY 自动回落 print） |
 | | `src/extensions/{runner,loader}.ts` | `ExtensionRunner` 最小扩展宿主（工具 / `beforeToolCall` / `setStatus`）与加载器 |
 | | `src/cli.ts` | 命令行入口与参数解析 |
-| `@kern/tui`（React Ink 视图包） | `src/{ThinkingBlock,StatusFooter,EditorInput,ChatView,App}.tsx` | 纯 props 驱动的视图组件；只有本包依赖 `ink` / `react` |
+| `@kern/tui`（React Ink 视图包） | `src/components/{app,chat-view,editor-input,spinner,status-footer,thinking-block}.tsx`、`src/state/editor-input-reducer.ts` | 纯 props 驱动的视图组件与输入归约；只有本包依赖 `ink` / `react` |
 | | `src/env.ts` | 零依赖 `.env` / `.env.local` 加载（不覆盖 shell 环境变量） |
 
 更细的契约、事件顺序与设计取舍见 [docs/architecture.md](docs/architecture.md)。
@@ -140,7 +140,9 @@ bun run cli -i \
 ```
 
 界面包含：
-- **消息与思考块**：思考内容在生成时默认流式展开、完成后折叠成 `▸ 已思考 Xs · N 字`；工具执行显示为简洁状态卡片（运行中黄 `◌`、成功绿 `✓`、失败红 `✗` + 参数摘要与耗时）。
+- **消息与思考块**：思考内容在生成时默认流式展开、完成后折叠成 `▸ 已思考 Xs · N 字`；工具执行显示为简洁状态卡片（运行中带零依赖 Spinner 动画、成功绿 `✓`、失败红 `✗` + 参数摘要与耗时）。
+- **加载动画**：思考 / 回答 / 工具执行中的状态行自带零依赖 Spinner 转动动画（`packages/tui/src/components/spinner.tsx`，不引入 chalk / ink-spinner）。
+- **模型错误提示**：在线模型连不上、断网或本地模型未启动时，TUI 会在底部弹出「模型请求失败」面板，展示原始错误、模型 id / 端点与排查提示，并清理空的助手占位；已流出的部分内容会保留。
 - **双行底部状态栏**：
   - 第 1 行：`↑输入 ↓输出 R缓存读取 CH缓存命中率（无上报显示 CH—） ctx 上下文占比/窗口`，右侧模型名；上下文占比 `>70%` 黄、 `>90%` 红。
   - 第 2 行：`工作目录 (git 分支) · 扩展 N 个 · 各扩展自报状态文本`。

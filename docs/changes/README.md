@@ -17,4 +17,7 @@ docs/changes/<YYYYMMDD-kebab主题>/
 - **归档原则**：变更完成后文档保留在本目录不删除，作为决策与演进历史；架构事实仍同步维护在 `docs/architecture.md`。
 - **机器校验（可选）**：执行一次 `git config core.hooksPath .githooks` 即可启用 `commit-msg` 校验；也可以在 CI 或手动用 `bun scripts/check-spec-first.mjs <提交信息文件>` 校验。
 
-当前尚无归档变更目录（首个变更从这里开始）。
+已归档变更：
+
+- `20261225-tui-interactive-mode/`：交互 TUI（`@kern/tui`）、`InteractiveController` 与最小扩展运行时（`ExtensionRunner`）。
+- `20261225-tui-error-boundary-layout/`：TUI 上层消费模型错误提示、JSON 模式错误退出码、`packages/tui/src` 目录分层。
