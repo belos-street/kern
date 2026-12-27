@@ -2,7 +2,7 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：v0.2 已实现（236 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
+> 状态：v0.2 已实现（239 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
@@ -130,7 +130,7 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 | `--cwd <dir>` | 工作目录，默认当前目录；启动前校验目录必须存在（不存在直接报错退出，不建会话文件） |
 | `--session <file>` | 打开已有会话 JSONL 并恢复上下文（跨多次 `-p` 调用延续多轮对话） |
 | `-v`, `--version` | 显示 Kern 版本号 |
-| `-h`, `--help` | 帮助（含使用示例） |
+| `-h`, `--help` | 帮助（含使用示例）；TTY 下自动着色（标题/分区/参数/占位符/环境变量/注释），支持 `NO_COLOR` 与 `FORCE_COLOR`，非 TTY 保持纯文本 |
 
 会话文件位置：`~/.kern/sessions/<encoded-cwd>/<timestamp>_<session-id>.jsonl`，可用 `KERN_SESSION_DIR` 覆盖根目录。每次不带 `--session` 的 `-p` 都是新会话；多轮对话可在 TUI 内连续输入，或用 `--session <file>` 跨次恢复。
 
@@ -269,7 +269,7 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 
 ```bash
 bun run check        # typecheck + lint + format:check + test
-bun test packages    # 236 条测试（含 TUI 组件与交互控制器测试）
+bun test packages    # 239 条测试（含 TUI 组件与交互控制器测试）
 bun run typecheck
 bun run lint
 bun run format

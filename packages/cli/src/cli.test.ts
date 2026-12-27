@@ -898,6 +898,10 @@ describe('CLI', () => {
     expect(help.stdout).toContain('--choose')
     expect(help.stdout).toContain('-v, --version')
 
+    const colored = await runCli(['-h'], { FORCE_COLOR: '1' })
+    expect(colored.stdout).toContain('\x1b[1;36mOptions:\x1b[0m')
+    expect(colored.stdout).toContain('\x1b[32m--choose\x1b[0m')
+
     const noPrompt = await runCli([])
     expect(noPrompt.exitCode).toBe(1)
     expect(noPrompt.stderr).toContain('Usage:')

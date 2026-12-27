@@ -14,6 +14,7 @@ import { AgentSession } from './agent-session.ts'
 import { loadEnvFiles } from './env.ts'
 import { discoverExtensionFiles, loadExtensionRunner } from './extensions/loader.ts'
 import type { ExtensionRunner } from './extensions/runner.ts'
+import { renderHelp, shouldUseColor } from './help.ts'
 import {
   detectLocalModelContextWindow,
   parseReasoningEffort,
@@ -52,74 +53,6 @@ interface CliArgs {
   /** 用户显式传了 --json 或 --mode 时置 true，避免后面的 -p 把输出模式覆盖回 text */
   modeExplicit?: boolean
 }
-
-const HELP_TEXT = `Kern — a minimal PI-style coding agent
-
-Usage:
-  kern -p "<prompt>"            Run one prompt and print the final text
-  kern --json "<prompt>"        Run one prompt and print agent events as JSONL
-  kern -tui                     Interactive TUI mode (aliases: -i, --interactive, --tui; also default in a TTY)
-  kern -tui --choose            Startup picker: choose model and reasoning effort with a radio list
-  kern --list-models            List models served by the OpenAI-compatible endpoint
-  kern -v                       Show Kern version
-
-Options:
-  -i, --interactive, -tui, --tui
-                            Interactive TUI mode (React Ink): thinking blocks, tool cards, status footer
-  -p, --print               Print mode (default when prompt given; does not override explicit --json/--mode)
-  --json                    JSON event stream mode
-  --mode <text|json>        Select output mode
-  --thinking                Stream thinking content in dim gray (text mode only)
-  --reasoning-effort <level>
-                            Model reasoning effort: off | low | medium | high | xhigh
-                            (off disables model thinking; unset keeps provider/model default)
-  --local                   Use local LM Studio defaults ($LOCAL_BASE_URL/$LOCAL_MODEL or
-                            http://127.0.0.1:1234/v1 + qwen/qwen4-35b-a3b, no cloud OPENAI_API_KEY)
-  --choose                  Interactive startup picker (radio list) to choose model and reasoning
-                            effort before entering TUI; requires TTY; cannot combine with -p/--json
-  --show-tools              Print tool call summaries to stderr (text mode only)
-  --max-turns <n>           Max tool-execution turns before stopping cleanly (exit code 2; default: unlimited)
-                            Use for dogfooding runs to prevent runaway loops.
-  --model <id>              Model id (default: $KERN_MODEL -> $DEFAULT_MODEL -> gpt-4o-mini)
-  --base-url <url>          OpenAI-compatible base URL, include /v1 for local servers
-                            (default: $KERN_BASE_URL -> $OPENAI_BASE_URL)
-  --api-key <key>           API key (default: $KERN_API_KEY -> $OPENAI_API_KEY)
-  --no-api-key              Do not send Authorization header (for localhost models)
-  --context-window <tokens> Override model context window used by TUI/context stats (default: auto-detect
-                            LM Studio loaded context on localhost, else built-in model preset, else 128000)
-  --list-models             Query GET {base-url}/models and exit
-  --cwd <dir>               Working directory (default: current directory)
-  --session <file>          Resume an existing session JSONL file
-  --extension <path>        Load an extension module (repeatable; .kern/extensions/*.ts auto-loaded)
-  -v, --version             Show Kern version
-  -h, --help                Show this help
-
-Environment:
-  .env / .env.local         Loaded automatically (shell env vars take precedence)
-  OPENAI_API_KEY / KERN_API_KEY
-  OPENAI_BASE_URL / KERN_BASE_URL
-  KERN_MODEL / DEFAULT_MODEL
-  KERN_CONTEXT_WINDOW       Override model context window (tokens; --context-window takes precedence)
-  KERN_REASONING_EFFORT     Model reasoning effort (--reasoning-effort takes precedence)
-  LOCAL_MODEL / LOCAL_BASE_URL  Defaults used by --local
-  KERN_SESSION_DIR          Override ~/.kern/sessions
-
-Examples:
-  # DeepSeek（用 .env 里的 DEFAULT_MODEL）
-  bun run cli -p "用一句话介绍当前目录"
-
-  # 本地 LM Studio（默认 http://127.0.0.1:1234/v1）
-  bun run cli --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key -p "你好"
-
-  # 本地模型 + 流式看思考过程与工具调用摘要
-  bun run cli --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key --thinking --show-tools -p "你好"
-
-  # 本地模型 + React Ink 交互 TUI（思考折叠、工具卡片、Token/缓存/上下文/扩展状态栏）
-  bun run cli -i --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key
-
-  # 本地 Ollama（OpenAI 兼容端点是 /v1）
-  bun run cli --base-url http://127.0.0.1:11434/v1 --model llama3 --no-api-key -p "你好"
-`
 
 export function parseArgs(argv: string[]): CliArgs {
   const args: CliArgs = {
@@ -318,13 +251,13 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     args = parseArgs(argv)
   } catch (error) {
     process.stderr.write(
-      `Error: ${error instanceof Error ? error.message : String(error)}\n\n${HELP_TEXT}`
+      `Error: ${error instanceof Error ? error.message : String(error)}\n\n${renderHelp(shouldUseColor(process.stderr))}`
     )
     return 1
   }
 
   if (args.help) {
-    process.stdout.write(HELP_TEXT)
+    process.stdout.write(renderHelp(shouldUseColor(process.stdout)))
     return 0
   }
   if (args.version) {
@@ -349,7 +282,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   const wantsInteractive =
     args.interactive || args.choose || (!args.prompt && process.stdin.isTTY && process.stdout.isTTY)
   if (!args.prompt && !args.listModels && !wantsInteractive) {
-    process.stderr.write(`${HELP_TEXT}`)
+    process.stderr.write(renderHelp(shouldUseColor(process.stderr)))
     return 1
   }
 
