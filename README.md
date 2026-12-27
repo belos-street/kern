@@ -261,7 +261,7 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 - 根目录 [AGENTS.md](AGENTS.md)：跨工具总入口（导航 + 红线 + 索引）。
 - `.agents/rules/`：分层边界（内核极简不污染）、spec-first 闸门、verification 自检、决策沉淀、代码与教学写作规范（引用 `belos-street`）、git 提交规范。
 - `.agents/workflows/`：新功能 / 修缺陷 / 重构 / 紧急修复四条流程。
-- `.agents/skills/`：经 grimoire 安装的 `belos-street`、`grill-me`、`frontend-design`、`ai-collab-system-bootstrap`（记录于 `.grimoire.json`）。
+- `.agents/skills/`：经 grimoire 安装的 `belos-street`、`grill-me`、`ai-collab-system-bootstrap`（记录于 `.grimoire.json`）。
 - `.agents/memory/decisions.md`：长期决策日志。
 - 机器校验：可选启用 `git config core.hooksPath .githooks` 启用 `commit-msg` 校验（≥3 个 packages 非测试代码文件须带 change-id）。
 

@@ -15,13 +15,6 @@
       "installedAt": "2026-12-25T07:12:55.184Z",
       "hash": "c481c06dc68ffb7a133153c55da254bed00a30e3a69c41a5ec15596f969f3019"
     },
-    "frontend-design": {
-      "source": "/Users/belos/code/personal/skill-kit/skills/frontend-design",
-      "mode": "copy",
-      "entryFile": "skill.md",
-      "installedAt": "2026-12-25T07:12:55.189Z",
-      "hash": "0097f89aad70711263494fddd97f35fba5748dc8cb93a44703aad92a497dfceb"
-    },
     "ai-collab-system-bootstrap": {
       "source": "/Users/belos/code/personal/skill-kit/skills/ai-collab-system-bootstrap",
       "mode": "copy",

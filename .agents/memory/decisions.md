@@ -82,3 +82,9 @@
 - **结论**：用本地 Qwen 完成 3 个 TUI 切片：Spinner 迁移 `useAnimation`（48.4s / 7 次调用 / 40k input token，review 发现重复 ink import 后 14.9s 自改）、输入框单行横向视口（98.9s / 11 次调用 / 112k input token，一次通过）、Overlay 高度与滚动（56.8s / 7 次调用 / 60k input token，review 后 16.3s 修正预留行 10→11；真实 PTY 发现长行自动折行仍会撑高，再经 85.6s 补 `truncateOverlayLine` 截断）。`App` 集成接线、测试契约与 PTY 验收由强模型完成，全量 205 条测试通过。
 - **理由**：纯函数 + 单组件切片仍适合本地模型一次成型；但涉及终端布局时，「逻辑行数限高」不等于「视觉高度」，必须按终端列宽截断并做真实 PTY 验收。流程上：多切片测试契约应逐个落地派活（避免模型 typecheck 看到其他切片缺失实现而浪费轮次）；同一模块 import 合并、行宽/折行边界需在 prompt 与 AGENTS.md 中显式约定。
 - **日期**：2026-12-26
+
+## D14 · 移除未使用的 `frontend-design` skill
+
+- **结论**：项目当前无网页/教学 HTML 视觉设计需求，从 `.agents/skills/` 删除 `frontend-design`，并同步 `.grimoire.json`、`AGENTS.md` 技能索引与 `README.md` 说明。
+- **理由**：保持技能索引指向真实存在的文件，减少与 coding agent CLI 无关的 skill 上下文占用；`belos-street` 的代码/文档写作规范仍保留。
+- **日期**：2026-12-27

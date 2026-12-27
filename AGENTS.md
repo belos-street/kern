@@ -73,7 +73,6 @@ kern -tui --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-ap
 | `dogfood-self-evolution` | [SKILL.md](.agents/skills/dogfood-self-evolution/SKILL.md) | 适合本地模型的纯函数 / 单组件 / 小修复切片**默认优先使用**（无需用户每次提醒）；或用户要求用 dogfooding / 自举 / 自改进 / 自进化模式开发 Kern，或本地模型写实现 + 强模型 review 时（含 `scripts/run-dogfood.ts` 派活脚本） | 项目自建（人工维护） |
 | `belos-street` | [skill.md](.agents/skills/belos-street/skill.md) | 写代码、写测试、review、提交、写教学文档前查对应 reference | grimoire |
 | `grill-me` | [SKILL.md](.agents/skills/grill-me/SKILL.md) | 需求模糊、边界不清时做分层需求澄清 | grimoire |
-| `frontend-design` | [skill.md](.agents/skills/frontend-design/skill.md) | 写教学 HTML、界面 / TUI 视觉或页面排版设计时 | grimoire |
 | `ai-collab-system-bootstrap` | [skill.md](.agents/skills/ai-collab-system-bootstrap/skill.md) | 维护或向其他项目复制这套 AI 协作体系时 | grimoire |
 
 > 技能管理工具：本机 `skill-kit`（grimoire）只管理 `.agents/skills/.grimoire.json` 清单内的 4 个技能（同步用 `PYTHONPATH=<skill-kit路径> python3 -m grimoire add <name> --to .agents/skills --json`），不会触碰 `dogfood-self-evolution` 这个本项目原生自建技能。
