@@ -1,0 +1,137 @@
+# Kern 后续升级大纲
+
+> 定位：按「要做什么 → 对应详细文档 → 当前状态 / 缺口」汇总后续升级计划。
+> 三条铁律、扩展挂点对照与里程碑总表见 [README.md](./README.md)；每个复杂变更动工前仍按 `spec-first` 在 `docs/changes/<change-id>/` 写三层文档。
+> 最近更新：2026-12-27（当前基线：239 条测试通过）。
+
+## 一、当前基线（已完成）
+
+- **三层内核**：`@kern/ai` → `@kern/agent` → `@kern/cli`，内核 0 运行时依赖。
+- **TUI（M5a 已基本完成）**：`@kern/tui` 基于 React Ink；对话流、流式思考块折叠、工具卡片、错误浮层、输入框历史 / IME 光标 / 聚焦动画 / 长输入视口、Spinner `useAnimation`、Overlay 滚动、双行状态栏、启动 Radio 选择器 `--choose`。
+- **CLI 启动选项**：`--local`、`--reasoning-effort` / `KERN_REASONING_EFFORT`、`--context-window` / 本地 LM Studio 上下文自动探测、`-v` / `-tui`、彩色 `--help`。
+- **最小扩展运行时**：`cli` 的 `ExtensionRunner` 已支持 `registerTool`、`onBeforeToolCall`、`setStatus`、`.kern/extensions` 自动发现与 `/plugins` `/tools` 面板。
+- **测试与工程**：`bun run check`（typecheck + lint + format:check + test）239 pass / 0 fail；真实 PTY 验收流程已建立。
+
+## 二、后续功能大纲
+
+### 1. M4a 会话实用化（建议优先，改动小、收益直接）
+
+- **要新增的功能**：
+  - `-c` / `--continue`：自动恢复当前目录最近一次会话，跨 CLI 调用延续多轮。
+  - 项目上下文：从当前目录向上查找 `AGENTS.md` 并注入 system prompt。
+  - token 用量统计：TUI 状态栏已完成；print / JSON 模式可选补汇总。
+- **对应文档**：
+  - [session-compaction.md](./session-compaction.md) 第五节：`--continue` 与 `SessionManager.list(cwd)` 实现思路。
+  - [README.md](./README.md) 第四节 M4a：里程碑与验收标准。
+  - [more-features.md](./more-features.md) 第七节：第一批优先级（`--continue`、父目录链 `AGENTS.md`、token 统计）。
+  - [tui.md](./tui.md) 第四节：状态栏 token / 缓存 / 上下文设计（已实现）。
+- **当前状态**：`--continue` 有具体设计；`AGENTS.md` 向上查找注入**仅有摘要提及，待补详细设计**；token footer 已完成。
+- **内核影响**：预计 0 改 `@kern/ai` / `@kern/agent`，主要改 `packages/cli`。
+- **验收方向**：关闭终端后 `--continue` 能接着聊且 JSONL 无重复 user 消息；不同层级 `AGENTS.md` 按约定合并 / 覆盖并有测试。
+
+### 2. M4b 插件 / 扩展系统完善
+
+- **要新增的功能**：
+  - 完整 `ExtensionAPI`：`on(event)`、`registerCommand`、`appendEntry`、`appendSystemPrompt`、`ctx.confirm`。
+  - 事件聚合：`session_start`、`before_tool_call`、`after_tool_call`、`context`、`agent_end`、`turn_end`。
+  - 3 个示例扩展：工具调用审批（TUI 确认浮层）、`.env` 保护、Git 快照。
+  - builtin extensions 与 `--no-extensions` 等开关。
+- **对应文档**：
+  - [plugin-system.md](./plugin-system.md) 第三、四、五、六节：完整 `ExtensionAPI`、事件聚合规则、`protect-env` 示例、builtin 思路、M4b 任务拆解。
+  - [more-features.md](./more-features.md) 第二节：权限审批策略与 `.env` / `~/.ssh` / `.git/hooks` 路径保护。
+  - [README.md](./README.md) 第二节挂点表、第四节 M4b。
+- **当前状态**：已有最小 `ExtensionRunner`（`registerTool` / `onBeforeToolCall` / `setStatus`）；完整 API、`confirm` 交互、示例扩展**待做**；Git 快照只有零散提及，**待补详细设计**。
+- **内核影响**：0 改 `@kern/agent` / `@kern/ai`，全部在 `packages/cli` 与扩展包。
+- **验收方向**：多扩展顺序聚合、首个 `block` 短路；关闭 / 删除扩展后核心 4 工具行为不变。
+
+### 3. M4c 工具扩展与 Skills
+
+- **要新增的功能**：
+  - 新 workspace 包 `@kern/tools`：`grep`、`glob`、`ls`（可选 `git_diff` / `git_status` / `web_fetch` / `todo_write`）。
+  - Skills 渐进式加载：扫描 `~/.kern/skills/`、项目 `.kern/skills/`（兼容 `.agents/skills/`），解析 `SKILL.md` frontmatter，system prompt 只注入技能清单，模型需要时用 `read` 读取全文。
+  - Prompt Templates：`.kern/prompts/<name>.md` 与斜杠命令展开。
+- **对应文档**：
+  - [more-features.md](./more-features.md) 第一节（工具包）、第三节（Skills 与 Prompt Templates）。
+- **当前状态**：**待开始**；当前只有 `read` / `write` / `edit` / `bash` 四个核心工具。
+- **内核影响**：`@kern/tools` 只依赖 `@kern/agent` 类型；Skills 只改 `cli` 的 prompt 组装。
+- **验收方向**：关闭可选工具包时核心行为不变；skills 能按描述触发读取并完成任务。
+
+### 4. M5b 上下文压缩与会话分支
+
+- **要新增的功能**：
+  - `SessionEntry` 扩展：`model_change`、`compaction`、`branch_summary`、`custom`、`label`。
+  - 上下文重建：沿 `leafId` 回溯分支，只保留最后一个 `compaction` 的摘要 + `firstKeptEntryId` 之后保留区间 + 后续消息；旧原始消息仍留 JSONL 供 UI 查看。
+  - 压缩触发：`/compact` 手动 + 最近一次 `usage.input + cacheRead > contextWindow * 0.75` 自动触发；用 `models.complete()` 生成摘要；第一版只在 Agent 空闲时压缩。
+  - 分支命令：`/fork`、`/branch <entryId>`、`/tree`，以及 `--continue` 的会话查找。
+- **对应文档**：
+  - [session-compaction.md](./session-compaction.md) 全文（最完整的设计文档，含验收测试清单）。
+  - [README.md](./README.md) 第四节 M5b。
+- **当前状态**：会话格式已有 `id/parentId` 树与 `SessionManager` 的 `setLeaf` / `getBranch` / `buildMessages`；CLI 尚未暴露压缩与分支导航，**待做**。
+- **内核影响**：0 改 `@kern/agent`，用现有 `transformContext` 注入压缩上下文。
+- **验收方向**：多次 compaction 后 `buildMessages` 正确；重开会话结果一致；`CustomEntry` 不进入模型消息；旧分支字节不变。
+
+### 5. M6 MCP 客户端与 Anthropic Provider
+
+- **要新增的功能**：
+  - `@kern/mcp`（或 builtin extension）：stdio NDJSON JSON-RPC 2.0，`initialize` → `tools/list` → `tools/call`；远端工具包装成普通 `AgentTool`，会话结束清理子进程。
+  - `packages/ai/src/providers/anthropic.ts`：Anthropic Messages SSE 事件映射到现有 `AssistantMessageEvent`，处理 `tool_use` / `tool_result` 的 content block 协议差异。
+- **对应文档**：
+  - [more-features.md](./more-features.md) 第四节（Anthropic Provider）、第五节（MCP 客户端插件）。
+  - [README.md](./README.md) 第四节 M6。
+- **当前状态**：**待开始**；现有 Provider 只有 OpenAI-compatible 与 faux。
+- **内核影响**：MCP 对循环只是多了一批普通工具；Anthropic 只新增 `ai` Provider 文件，不改已有事件类型。
+- **验收方向**：接入真实本地 MCP server 可调用其工具；Anthropic 跑通工具调用回路。
+
+### 6. M7 RPC 模式与观测导出
+
+- **要新增的功能**：
+  - `--mode rpc`：从 stdin 按行读取 `prompt` / `steer` / `abort` / `set_model` 等 JSON 命令，stdout 只输出事件 JSONL，诊断日志走 stderr。
+  - 会话导出 / 统计：`message_end` 累加 usage，导出 Markdown / HTML 对话记录脚本。
+  - 更完整的 SDK 导出与 system prompt 写入 transcript。
+- **对应文档**：
+  - [more-features.md](./more-features.md) 第六节（RPC 与观测导出）。
+  - [README.md](./README.md) 第四节 M7。
+- **当前状态**：**待开始**。
+- **内核影响**：新增 `packages/cli/src/modes/rpc-mode.ts`，复用 `AgentSession`，内核 0 改动。
+
+### 7. TUI 可选增强（非阻塞，按体验需要再排）
+
+- **候选功能**：斜杠命令自动补全、Markdown 渲染、聊天内运行时 `/model` 切换（当前由启动时 `--choose` Radio 选择器替代）。
+- **对应文档**：[tui.md](./tui.md) 第一节组件对照表、第二节模块列表（仅提及，**无独立详细设计**）。
+- **当前状态**：核心 TUI 已基本完成；以上属于可选打磨，需要时单独写 spec。
+
+## 三、文档地图
+
+| 文档 | 说明 | 状态 |
+| --- | --- | --- |
+| [outline.md](./outline.md) | 本大纲：功能清单、对应文档、状态与缺口 | 维护中 |
+| [README.md](./README.md) | 升级路线总览：三条铁律、挂点对照表、里程碑总表、明确不做 | 总索引（部分里程碑描述待随进度刷新） |
+| [tui.md](./tui.md) | TUI 技术选型、交互设计、状态栏、分阶段 T0~T7 与 dogfood 复盘 | 核心已完成 |
+| [plugin-system.md](./plugin-system.md) | 插件 / 扩展系统完整设计（目标 API 与当前最小版有差异） | 设计已写，部分实现待补 |
+| [session-compaction.md](./session-compaction.md) | 会话树、`SessionEntry` 扩展、compaction 算法、`--continue` / fork / branch | 设计已写，待实现 |
+| [more-features.md](./more-features.md) | `@kern/tools`、审批与安全扩展、Skills / Prompt Templates、Anthropic、MCP、RPC | 设计已写，待实现 |
+| [../changes/README.md](../changes/README.md) | change-id 目录归档约定与 spec-first 三层文档模板入口 | 流程约定 |
+
+## 四、待补详细设计的缺口
+
+1. **`AGENTS.md` 自动注入**：目前只在里程碑与优先级摘要出现；需要补搜索起点、向上查找规则、多文件合并 / 覆盖、注入位置与 token 预算。
+2. **Git 快照扩展**：只在 `agent_end` / builtin / `CustomEntry` 示例中提及；需要补快照触发时机、存储格式、回滚命令与验收标准。
+3. **TUI 可选增强**：斜杠补全、Markdown 渲染、运行时 `/model` 切换没有独立方案；需要时单独开 change-id。
+4. **路线图现状同步**：`README.md` 的 M5a / M4b 描述仍带「未来时」，推进下一里程碑时应同步更新为当前完成度，并保留历史决策记录（只追加不覆盖）。
+
+## 五、建议推进顺序
+
+1. **M4a**：`--continue` + `AGENTS.md` 注入（先补 `AGENTS.md` 注入设计）。
+2. **M5b**：compaction 与会话分支（已有最完整设计文档）。
+3. **M4b**：补完整 `ExtensionAPI`、审批 / `.env` 保护 / Git 快照示例（先补 Git 快照设计）。
+4. **M4c**：`@kern/tools` 与 Skills。
+5. **M6**：MCP 与 Anthropic Provider。
+6. **M7**：RPC / SDK。
+7. **TUI 可选增强**：按日常体验反馈穿插。
+
+## 六、推进与维护约定
+
+- 复杂变更（3+ 非测试代码文件、跨包、改协议或循环）先按 `spec-first` 在 `docs/changes/<change-id>/` 产出 proposal / design / tasks，等确认后再改代码。
+- 遵守分层边界：`@kern/ai` 与 `@kern/agent` 保持极简与 0 运行时依赖；扩展优先放 `cli` 或独立 workspace 包。
+- 适合本地模型的纯函数 / 单组件 / 小修复切片默认按 `dogfood-self-evolution` 流程执行。
+- 每个里程碑完成后同步更新本大纲状态、[README.md](./README.md) 与 `AGENTS.md` 文档索引，并运行 `bun run format` / `bun run format:check` / `bun run check` 留痕。

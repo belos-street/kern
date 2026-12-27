@@ -119,6 +119,7 @@ kern -tui --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-ap
 | 文档 | 内容 |
 | --- | --- |
 | [upgrade/README.md](docs/upgrade/README.md) | 升级路线总览、优先级与插件化原则（哪些改动绝不能进 `ai` / `agent`） |
+| [upgrade/outline.md](docs/upgrade/outline.md) | 后续升级总大纲：功能清单、对应详细文档、当前状态 / 缺口与推进顺序 |
 | [upgrade/plugin-system.md](docs/upgrade/plugin-system.md) | 插件 / 扩展系统设计方案（宿主在 `cli`，组合 hooks + 订阅事件，不污染内核） |
 | [upgrade/tui.md](docs/upgrade/tui.md) | TUI 与交互模式升级方案（新增 `packages/tui` 包） |
 | [upgrade/session-compaction.md](docs/upgrade/session-compaction.md) | 会话树分支 / fork / compaction 压缩演进方案 |

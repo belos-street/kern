@@ -301,7 +301,7 @@ kern/
 
 ## 路线图（M4+）
 
-完整插件化方案、优先级与包拆分原则见 [docs/upgrade/README.md](docs/upgrade/README.md)。概要：
+完整插件化方案、优先级与包拆分原则见 [docs/upgrade/README.md](docs/upgrade/README.md)；按功能、状态与对应文档整理的总大纲见 [docs/upgrade/outline.md](docs/upgrade/outline.md)。概要：
 
 - **M4**：`--continue` 会话恢复、插件系统 `ExtensionRunner`（宿主在 `cli`，内核 0 改动）+ 审批 / `.env` 保护扩展、`@kern/tools` 可选工具包与 Skills 渐进加载
 - ~~**M5a（已实现）**~~：新包 `@kern/tui` 基于 React Ink 的交互 TUI（依赖隔离、思考折叠、双行状态栏）+ 最小 `ExtensionRunner`（已用 dogfooding 方式完成，见 `docs/upgrade/tui.md` 第八节复盘）
