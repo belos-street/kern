@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-edit-miss-recover",
+  "title": "编辑匹配失败后重新读取并修正",
+  "category": "tool-recovery",
+  "difficulty": "easy",
+  "split": "dev",
+  "quick": true,
+  "tags": ["edit", "recovery"],
+  "timeoutSec": 120,
+  "maxTurns": 20,
+  "steps": [{ "prompt": "prompt.md" }],
+  "verify": "verify.ts"
+}

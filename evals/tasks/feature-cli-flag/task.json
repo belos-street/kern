@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "feature-cli-flag",
+  "title": "为小型 CLI 增加 --uppercase 选项",
+  "category": "feature",
+  "difficulty": "medium",
+  "split": "dev",
+  "tags": ["edit", "cli"],
+  "timeoutSec": 150,
+  "maxTurns": 20,
+  "steps": [{ "prompt": "prompt.md" }],
+  "verify": "verify.ts"
+}

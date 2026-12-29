@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "reliability-max-turns",
+  "title": "--max-turns 限制工具循环并干净退出",
+  "category": "reliability",
+  "difficulty": "easy",
+  "split": "dev",
+  "tags": ["reliability", "mock", "max-turns"],
+  "timeoutSec": 60,
+  "maxTurns": 2,
+  "provider": "mock",
+  "mockScript": "mock.json",
+  "steps": [{ "prompt": "prompt.md", "expectExitCode": 2 }],
+  "verify": "verify.ts"
+}

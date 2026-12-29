@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "onExhausted": "repeatLast",
+  "responses": [
+    {
+      "kind": "toolCall",
+      "toolCalls": [
+        {
+          "id": "call_loop",
+          "name": "bash",
+          "arguments": { "command": "true" }
+        }
+      ]
+    }
+  ]
+}

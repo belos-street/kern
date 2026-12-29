@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "reliability-provider-error",
+  "title": "Provider HTTP 错误时干净失败且不污染会话",
+  "category": "reliability",
+  "difficulty": "easy",
+  "split": "dev",
+  "quick": true,
+  "tags": ["reliability", "mock"],
+  "timeoutSec": 60,
+  "maxTurns": 5,
+  "provider": "mock",
+  "mockScript": "mock.json",
+  "steps": [{ "prompt": "prompt.md", "expectExitCode": 1 }],
+  "verify": "verify.ts"
+}

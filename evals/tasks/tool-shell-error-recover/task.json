@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-shell-error-recover",
+  "title": "根据失败测试定位并修复实现",
+  "category": "tool-recovery",
+  "difficulty": "medium",
+  "split": "dev",
+  "tags": ["bash", "test", "recovery"],
+  "timeoutSec": 150,
+  "maxTurns": 20,
+  "steps": [{ "prompt": "prompt.md" }],
+  "verify": "verify.ts"
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "compaction-retention",
+  "title": "自动压缩后保留早期关键事实",
+  "category": "context",
+  "difficulty": "hard",
+  "split": "holdout",
+  "tags": ["compaction", "context"],
+  "timeoutSec": 180,
+  "maxTurns": 20,
+  "contextWindow": 2400,
+  "requiresUsage": true,
+  "steps": [
+    { "prompt": "prompt-1.md" },
+    { "prompt": "prompt-2.md", "args": ["--continue"] },
+    { "prompt": "prompt-3.md", "args": ["--continue"] }
+  ],
+  "verify": "verify.ts"
+}

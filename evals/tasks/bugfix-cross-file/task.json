@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "bugfix-cross-file",
+  "title": "修复跨文件税率计算缺陷",
+  "category": "bugfix",
+  "difficulty": "medium",
+  "split": "holdout",
+  "tags": ["edit", "cross-file"],
+  "timeoutSec": 150,
+  "maxTurns": 20,
+  "steps": [{ "prompt": "prompt.md" }],
+  "verify": "verify.ts"
+}

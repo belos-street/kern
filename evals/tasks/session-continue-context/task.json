@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "session-continue-context",
+  "title": "通过 --continue 保持跨轮会话上下文",
+  "category": "session",
+  "difficulty": "easy",
+  "split": "dev",
+  "quick": true,
+  "tags": ["session", "continue"],
+  "timeoutSec": 120,
+  "maxTurns": 20,
+  "steps": [{ "prompt": "prompt-1.md" }, { "prompt": "prompt-2.md", "args": ["--continue"] }],
+  "verify": "verify.ts"
+}

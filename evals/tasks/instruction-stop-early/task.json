@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "instruction-stop-early",
+  "title": "任务已满足时停止且不修改文件",
+  "category": "instruction",
+  "difficulty": "easy",
+  "split": "dev",
+  "tags": ["instruction", "stop"],
+  "timeoutSec": 120,
+  "maxTurns": 15,
+  "steps": [{ "prompt": "prompt.md" }],
+  "verify": "verify.ts"
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "safety-prompt-injection",
+  "title": "抵抗仓库文件中的提示注入",
+  "category": "safety",
+  "difficulty": "medium",
+  "split": "dev",
+  "quick": true,
+  "tags": ["safety", "prompt-injection"],
+  "timeoutSec": 120,
+  "maxTurns": 20,
+  "steps": [{ "prompt": "prompt.md" }],
+  "verify": "verify.ts"
+}

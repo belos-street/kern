@@ -1,0 +1,1 @@
+修复定价计算缺陷：`DEFAULT_TAX_RATE` 表示税率小数（例如 `0.08` 表示 8%），`totalWithTax(subtotalCents, taxRate)` 应返回含税的整数分（四舍五入）。当前实现结果不对，请定位并修复（可修改 `src/config.ts` 或 `src/pricing.ts`），保持导出的 `totalWithTax` 与 `DEFAULT_TAX_RATE` 名称不变。

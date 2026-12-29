@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "bugfix-off-by-one",
+  "title": "修复 sumRange 的边界差一错误",
+  "category": "bugfix",
+  "difficulty": "easy",
+  "split": "dev",
+  "quick": true,
+  "tags": ["edit", "test"],
+  "timeoutSec": 120,
+  "maxTurns": 20,
+  "steps": [{ "prompt": "prompt.md" }],
+  "verify": "verify.ts"
+}

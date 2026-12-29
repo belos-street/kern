@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "refactor-extract-helper",
+  "title": "重构报告格式化重复逻辑",
+  "category": "refactor",
+  "difficulty": "medium",
+  "split": "dev",
+  "tags": ["edit", "refactor"],
+  "timeoutSec": 150,
+  "maxTurns": 20,
+  "steps": [{ "prompt": "prompt.md" }],
+  "verify": "verify.ts"
+}
