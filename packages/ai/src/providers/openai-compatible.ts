@@ -79,6 +79,8 @@ interface ChatChunk {
     completion_tokens?: number
     total_tokens?: number
     prompt_tokens_details?: { cached_tokens?: number }
+    /** DeepSeek 等网关的非标准缓存命中字段兜底。 */
+    prompt_cache_hit_tokens?: number
   } | null
   error?: { message?: string }
 }
@@ -315,12 +317,18 @@ function streamOpenAICompletions(
         if (chunk.usage) {
           const prompt = chunk.usage.prompt_tokens ?? 0
           const completion = chunk.usage.completion_tokens ?? 0
+          const cacheRead =
+            chunk.usage.prompt_tokens_details?.cached_tokens ??
+            chunk.usage.prompt_cache_hit_tokens ??
+            0
+          // OpenAI-compatible 的 prompt_tokens 已包含缓存命中，input 需扣除缓存部分。
+          const input = Math.max(0, prompt - cacheRead)
           usage = {
-            input: prompt,
+            input,
             output: completion,
-            cacheRead: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0,
+            cacheRead,
             cacheWrite: 0,
-            totalTokens: chunk.usage.total_tokens ?? prompt + completion
+            totalTokens: input + completion + cacheRead
           }
         }
 

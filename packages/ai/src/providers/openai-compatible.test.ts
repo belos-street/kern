@@ -127,6 +127,59 @@ describe('openaiCompatibleProvider', () => {
     expect(tools[0]?.function.name).toBe('read')
   })
 
+  test('normalizes cached prompt tokens so input excludes cacheRead', async () => {
+    const captured: CapturedRequest[] = []
+    const response = sseResponse([
+      { choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] },
+      {
+        choices: [],
+        usage: {
+          prompt_tokens: 100,
+          completion_tokens: 5,
+          total_tokens: 105,
+          prompt_tokens_details: { cached_tokens: 60 }
+        }
+      }
+    ])
+    const provider = openaiCompatibleProvider(configWith([response], captured))
+    const model = openaiCompatibleModel('test-model', { baseUrl: 'http://example.test/v1' })
+
+    const message = await provider.stream(model, textContext).result()
+    expect(message.usage).toEqual({
+      input: 40,
+      output: 5,
+      cacheRead: 60,
+      cacheWrite: 0,
+      totalTokens: 105
+    })
+  })
+
+  test('falls back to prompt_cache_hit_tokens for cached prompt tokens', async () => {
+    const captured: CapturedRequest[] = []
+    const response = sseResponse([
+      { choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] },
+      {
+        choices: [],
+        usage: {
+          prompt_tokens: 80,
+          completion_tokens: 4,
+          prompt_cache_hit_tokens: 50
+        }
+      }
+    ])
+    const provider = openaiCompatibleProvider(configWith([response], captured))
+    const model = openaiCompatibleModel('test-model', { baseUrl: 'http://example.test/v1' })
+
+    const message = await provider.stream(model, textContext).result()
+    expect(message.usage).toEqual({
+      input: 30,
+      output: 4,
+      cacheRead: 50,
+      cacheWrite: 0,
+      totalTokens: 84
+    })
+  })
+
   test('forwards reasoningEffort as reasoning_effort only when provided', async () => {
     const captured: CapturedRequest[] = []
     const response = sseResponse([

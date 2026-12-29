@@ -22,6 +22,10 @@ export interface ToolCall {
   argumentsError?: string
 }
 
+/**
+ * 统一 Usage 语义：input 为非缓存输入 token，cacheRead / cacheWrite 单独计，
+ * totalTokens = input + output + cacheRead + cacheWrite（对齐 Anthropic 语义）。
+ */
 export interface Usage {
   input: number
   output: number
