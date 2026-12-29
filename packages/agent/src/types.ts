@@ -161,6 +161,8 @@ export type AgentEvent =
       durationMs?: number
     }
 
+export type AgentEventSink = (event: AgentEvent) => Promise<void> | void
+
 export interface AgentState {
   systemPrompt: string
   model: Model
