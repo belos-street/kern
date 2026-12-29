@@ -2,17 +2,33 @@
 
 > 定位：按「要做什么 → 对应详细文档 → 当前状态 / 缺口」汇总后续升级计划。
 > 三条铁律、扩展挂点对照与里程碑总表见 [README.md](./README.md)；每个复杂变更动工前仍按 `spec-first` 在 `docs/changes/<change-id>/` 写三层文档。
-> 最近更新：2026-12-27（当前基线：239 条测试通过）。
+> 最近更新：2026-12-27（当前基线：241 条测试通过）。
 
 ## 一、当前基线（已完成）
 
 - **三层内核**：`@kern/ai` → `@kern/agent` → `@kern/cli`，内核 0 运行时依赖。
 - **TUI（M5a 已基本完成）**：`@kern/tui` 基于 React Ink；对话流、流式思考块折叠、工具卡片、错误浮层、输入框历史 / IME 光标 / 聚焦动画 / 长输入视口、Spinner `useAnimation`、Overlay 滚动、双行状态栏、启动 Radio 选择器 `--choose`。
 - **CLI 启动选项**：`--local`、`--reasoning-effort` / `KERN_REASONING_EFFORT`、`--context-window` / 本地 LM Studio 上下文自动探测、`-v` / `-tui`、彩色 `--help`。
-- **最小扩展运行时**：`cli` 的 `ExtensionRunner` 已支持 `registerTool`、`onBeforeToolCall`、`setStatus`、`.kern/extensions` 自动发现与 `/plugins` `/tools` 面板。
-- **测试与工程**：`bun run check`（typecheck + lint + format:check + test）239 pass / 0 fail；真实 PTY 验收流程已建立。
+- **最小扩展运行时**：`cli` 的 `ExtensionRunner` 已支持 `registerTool`、`onBeforeToolCall`、`setStatus`、`/plugins` `/tools` 面板；项目内 `.kern/extensions/*.ts` **默认不自动加载**，需显式 `--trust-project-extensions`（或显式 `--extension`）。
+- **P0 安全与可复现性修复**：测试子进程环境已隔离宿主 `NO_COLOR` / `FORCE_COLOR` / `TERM` / `CI` 与 `KERN_*` / `OPENAI_*` / `LOCAL_*` 变量；`AgentSession` 的 `convertToLlm` 统一过滤不可回放的 `error` / `aborted` / 空助手消息，不再依赖单个 Provider 兜底。
+- **测试与工程**：`bun run check`（typecheck + lint + format:check + test）241 pass / 0 fail；真实 PTY 验收流程已建立。
 
-## 二、后续功能大纲
+## 二、后续功能优先级（2026-12-27 定）
+
+> 原则：**先完成验证架构理解深度的主线，再考虑日常小项；外围扩展能力冻结为可选，避免继续稀释学习主线。**
+
+| 优先级 | 功能 | 对应文档 | 状态 / 说明 |
+| --- | --- | --- | --- |
+| **P0** | 测试环境隔离、扩展信任边界（默认关闭项目自动加载）、失败助手消息统一过滤 | 本文「一、当前基线」、[architecture.md](../architecture.md) | **已完成**，先保证测试可复现与运行安全 |
+| **P1** | **Anthropic Messages Provider**（第二 Provider，验证事件协议与 `Models` 中立性） | [more-features.md](./more-features.md) 第四节 | **下一步先做**；同步补 Provider 契约测试 |
+| **P1** | **M5b compaction + 会话分支**（`/compact`、`/fork`、`/branch`、`/tree`） | [session-compaction.md](./session-compaction.md) | 主线第二项；验证 `transformContext` 与 JSONL 树字段 |
+| **P2** | M4a `--continue` + 向上查找 `AGENTS.md` 注入（token footer 已完成） | [session-compaction.md](./session-compaction.md) 第五节、[README.md](./README.md) M4a | 主线后或穿插的小改动；`AGENTS.md` 注入需先补详细设计 |
+| **P3** | M4b 完整 `ExtensionAPI`、审批 / `.env` 保护 / Git 快照示例 | [plugin-system.md](./plugin-system.md)、[more-features.md](./more-features.md) 第二节 | **冻结 / 可选**；Git 快照需先补详细设计 |
+| **P3** | M4c `@kern/tools`、Skills、Prompt Templates | [more-features.md](./more-features.md) 第一、三节 | **冻结 / 可选** |
+| **P3** | M6 MCP 客户端、M7 RPC / SDK | [more-features.md](./more-features.md) 第五、六节 | **冻结 / 可选** |
+| **P3** | TUI 斜杠补全、Markdown 渲染、运行时 `/model` | [tui.md](./tui.md) | **冻结 / 可选**；核心 TUI 已够用，不做精致度扩张 |
+
+## 三、后续功能大纲
 
 ### 1. M4a 会话实用化（建议优先，改动小、收益直接）
 
@@ -100,7 +116,7 @@
 - **对应文档**：[tui.md](./tui.md) 第一节组件对照表、第二节模块列表（仅提及，**无独立详细设计**）。
 - **当前状态**：核心 TUI 已基本完成；以上属于可选打磨，需要时单独写 spec。
 
-## 三、文档地图
+## 四、文档地图
 
 | 文档 | 说明 | 状态 |
 | --- | --- | --- |
@@ -112,24 +128,29 @@
 | [more-features.md](./more-features.md) | `@kern/tools`、审批与安全扩展、Skills / Prompt Templates、Anthropic、MCP、RPC | 设计已写，待实现 |
 | [../changes/README.md](../changes/README.md) | change-id 目录归档约定与 spec-first 三层文档模板入口 | 流程约定 |
 
-## 四、待补详细设计的缺口
+## 五、待补详细设计的缺口
 
 1. **`AGENTS.md` 自动注入**：目前只在里程碑与优先级摘要出现；需要补搜索起点、向上查找规则、多文件合并 / 覆盖、注入位置与 token 预算。
 2. **Git 快照扩展**：只在 `agent_end` / builtin / `CustomEntry` 示例中提及；需要补快照触发时机、存储格式、回滚命令与验收标准。
 3. **TUI 可选增强**：斜杠补全、Markdown 渲染、运行时 `/model` 切换没有独立方案；需要时单独开 change-id。
 4. **路线图现状同步**：`README.md` 的 M5a / M4b 描述仍带「未来时」，推进下一里程碑时应同步更新为当前完成度，并保留历史决策记录（只追加不覆盖）。
 
-## 五、建议推进顺序
+## 六、建议推进顺序
 
-1. **M4a**：`--continue` + `AGENTS.md` 注入（先补 `AGENTS.md` 注入设计）。
-2. **M5b**：compaction 与会话分支（已有最完整设计文档）。
-3. **M4b**：补完整 `ExtensionAPI`、审批 / `.env` 保护 / Git 快照示例（先补 Git 快照设计）。
-4. **M4c**：`@kern/tools` 与 Skills。
-5. **M6**：MCP 与 Anthropic Provider。
-6. **M7**：RPC / SDK。
-7. **TUI 可选增强**：按日常体验反馈穿插。
+1. **P1 学习主线（先做）**：
+   - **Anthropic Messages Provider**：先补 Provider 契约测试与消息转换边界，验证事件协议不绑死 OpenAI-compatible。
+   - **M5b compaction + 会话分支**：按 [session-compaction.md](./session-compaction.md) 实现压缩、`/compact`、`/fork`、`/branch`、`/tree`。
+2. **P2 日常小项（主线完成后或穿插）**：
+   - M4a `--continue` 与 `AGENTS.md` 注入（先补 `AGENTS.md` 注入的详细设计）。
+3. **P3 冻结 / 可选（暂不排期）**：
+   - M4b 完整 `ExtensionAPI` 与审批 / `.env` 保护 / Git 快照示例。
+   - M4c `@kern/tools`、Skills、Prompt Templates。
+   - M6 MCP 客户端；M7 RPC / SDK。
+   - TUI 斜杠补全、Markdown 渲染、运行时 `/model`。
 
-## 六、推进与维护约定
+> 只有 P1 两项完成并验收后，才从 P3 中重新挑选下一项；避免同时铺开多条外围支线。
+
+## 七、推进与维护约定
 
 - 复杂变更（3+ 非测试代码文件、跨包、改协议或循环）先按 `spec-first` 在 `docs/changes/<change-id>/` 产出 proposal / design / tasks，等确认后再改代码。
 - 遵守分层边界：`@kern/ai` 与 `@kern/agent` 保持极简与 0 运行时依赖；扩展优先放 `cli` 或独立 workspace 包。
