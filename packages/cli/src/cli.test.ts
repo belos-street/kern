@@ -66,15 +66,36 @@ function startMockServer(onRequest: (request: MockRequest) => Response): string 
   return `http://127.0.0.1:${server.port}/v1`
 }
 
-async function runCli(argv: string[], env: Record<string, string | undefined> = {}) {
+function buildCliEnv(
+  hostEnv: Record<string, string | undefined> = process.env,
+  overrides: Record<string, string | undefined> = {}
+): Record<string, string> {
   const mergedEnv: Record<string, string> = {}
-  for (const [key, value] of Object.entries({ ...process.env, ...env })) {
-    if (value !== undefined) mergedEnv[key] = value
+  for (const [key, value] of Object.entries(hostEnv)) {
+    if (value === undefined) continue
+    if (key === 'NO_COLOR' || key === 'FORCE_COLOR' || key === 'TERM' || key === 'CI') continue
+    if (
+      key === 'DEFAULT_MODEL' ||
+      key.startsWith('KERN_') ||
+      key.startsWith('OPENAI_') ||
+      key.startsWith('LOCAL_')
+    ) {
+      continue
+    }
+    mergedEnv[key] = value
   }
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) delete mergedEnv[key]
+    else mergedEnv[key] = value
+  }
+  return mergedEnv
+}
+
+async function runCli(argv: string[], env: Record<string, string | undefined> = {}) {
   const proc = Bun.spawn(['bun', cliPath, ...argv], {
     stdout: 'pipe',
     stderr: 'pipe',
-    env: mergedEnv
+    env: buildCliEnv(process.env, env)
   })
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
@@ -93,6 +114,30 @@ function findSessionFiles(sessionDir: string): string[] {
   }
   return files
 }
+
+describe('buildCliEnv', () => {
+  test('strips host color and kern variables before applying overrides', () => {
+    const env = buildCliEnv(
+      {
+        NO_COLOR: '1',
+        FORCE_COLOR: '0',
+        TERM: 'dumb',
+        CI: 'true',
+        KERN_MODEL: 'host-model',
+        OPENAI_API_KEY: 'host-key',
+        LOCAL_MODEL: 'host-local',
+        DEFAULT_MODEL: 'host-default',
+        PATH: '/bin'
+      },
+      { FORCE_COLOR: '1', KERN_SESSION_DIR: '/tmp/sessions' }
+    )
+    expect(env).toEqual({
+      PATH: '/bin',
+      FORCE_COLOR: '1',
+      KERN_SESSION_DIR: '/tmp/sessions'
+    })
+  })
+})
 
 describe('parseArgs precedence', () => {
   test('explicit --json or --mode is not overridden by -p regardless of order', () => {
@@ -124,9 +169,10 @@ describe('parseArgs precedence', () => {
     )
   })
 
-  test('parses --local, --choose and --reasoning-effort', () => {
+  test('parses --local, --choose, --trust-project-extensions and --reasoning-effort', () => {
     expect(parseArgs(['--local']).local).toBe(true)
     expect(parseArgs(['--choose']).choose).toBe(true)
+    expect(parseArgs(['--trust-project-extensions']).trustProjectExtensions).toBe(true)
     expect(parseArgs(['--reasoning-effort', 'high', '-p', 'hi']).reasoningEffort).toBe('high')
     expect(parseArgs(['--reasoning-effort', 'off', '-p', 'hi']).reasoningEffort).toBe('off')
     expect(() => parseArgs(['--reasoning-effort', 'turbo', '-p', 'hi'])).toThrow(
@@ -672,7 +718,7 @@ describe('CLI', () => {
       {
         stdout: 'pipe',
         stderr: 'pipe',
-        env: { ...process.env, KERN_SESSION_DIR: sessionDir }
+        env: buildCliEnv(process.env, { KERN_SESSION_DIR: sessionDir })
       }
     )
 
@@ -710,7 +756,52 @@ describe('CLI', () => {
     }
   })
 
-  test('auto-loads extensions from .kern/extensions and runs extension beforeToolCall hook', async () => {
+  test('does not auto-load project extensions unless --trust-project-extensions is passed', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    const extDir = join(projectDir, '.kern', 'extensions')
+    mkdirSync(extDir, { recursive: true })
+
+    writeFileSync(
+      join(extDir, 'boom.ts'),
+      `export default function boom() {
+  throw new Error('project extension should not load')
+}
+`
+    )
+
+    const baseUrl = startMockServer(() =>
+      sseResponse([{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }])
+    )
+
+    const withoutTrust = await runCli(
+      ['--base-url', baseUrl, '--no-api-key', '--model', 'm', '--cwd', projectDir, '-p', 'hi'],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(withoutTrust.exitCode).toBe(0)
+    expect(withoutTrust.stdout).toBe('ok\n')
+
+    const withTrust = await runCli(
+      [
+        '--trust-project-extensions',
+        '--base-url',
+        baseUrl,
+        '--no-api-key',
+        '--model',
+        'm',
+        '--cwd',
+        projectDir,
+        '-p',
+        'hi'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(withTrust.exitCode).toBe(1)
+    expect(withTrust.stderr).toContain('project extension should not load')
+  })
+
+  test('trusted project extensions run beforeToolCall hook', async () => {
     const workDir = makeTempDir()
     const projectDir = join(workDir, 'project')
     const sessionDir = join(workDir, 'sessions')
@@ -760,6 +851,7 @@ describe('CLI', () => {
     const result = await runCli(
       [
         '--interactive',
+        '--trust-project-extensions',
         '--base-url',
         baseUrl,
         '--api-key',
@@ -896,6 +988,7 @@ describe('CLI', () => {
     expect(help.stdout).toContain('Usage:')
     expect(help.stdout).toContain('-tui')
     expect(help.stdout).toContain('--choose')
+    expect(help.stdout).toContain('--trust-project-extensions')
     expect(help.stdout).toContain('-v, --version')
 
     const colored = await runCli(['-h'], { FORCE_COLOR: '1' })

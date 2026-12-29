@@ -19,7 +19,7 @@ PI 的选择更好理解：内核接口小到 1 屏能读完，「扩展能做�
 - **运行时加载器**：放在 `packages/cli/src/extensions/` 下（与 PI 把 `ExtensionRunner` 放在 `packages/coding-agent/src/core/extensions/` 完全一致）：
   - `types.ts`：`ExtensionFactory`、`ExtensionAPI`、`Extension`（已注册内容聚合结果）与各事件类型；
   - `runner.ts`：`ExtensionRunner` —— 保存注册表、执行生命周期事件、把各插件 handler 合成 `AgentOptions` 的 hooks；
-  - `loader.ts`：`discoverExtensions(paths)` —— 支持显式 `-e ./my-ext.ts` 路径 + 目录自动发现（`~/.kern/agent/extensions/*.ts`、项目 `.kern/extensions/*.ts`）。Bun 原生直接 `await import(绝对路径)` 加载 `.ts`，**不需要编译步骤，也不需要 jiti/esbuild**（这里动态 `import()` 是运行时插件加载的本质需求，属于合理例外）。
+  - `loader.ts`：`discoverExtensions(paths)` —— 支持显式 `-e ./my-ext.ts` 路径 + 目录自动发现（`~/.kern/agent/extensions/*.ts`、项目 `.kern/extensions/*.ts`）。Bun 原生直接 `await import(绝对路径)` 加载 `.ts`，**不需要编译步骤，也不需要 jiti/esbuild**（这里动态 `import()` 是运行时插件加载的本质需求，属于合理例外）。注意：为避免在陌生仓库执行任意 TS 代码，当前实现已把项目内 `.kern/extensions/*.ts` 自动发现改为**默认关闭**，需要显式 `--trust-project-extensions` 才加载；显式 `--extension` 始终允许。
 - **第三方 / 独立插件包**：在 monorepo 里可放 `packages/plugins/<name>/`（注意根 `workspaces` 目前写的是 `"packages/*"`，若要支持二级目录可改成 `"packages/*"` + `"packages/plugins/*"`，或平铺 `packages/plugin-approval` 更简单——推荐平铺 `packages/plugin-approval`，不动 `workspaces` glob）。
 
 ## 三、Extension API 最小设计（M4b 范围）

@@ -2,7 +2,7 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：v0.2 已实现（239 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
+> 状态：v0.2 已实现（241 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
@@ -112,7 +112,8 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 | 选项 | 说明 |
 | --- | --- |
 | `-i`, `--interactive`, `-tui`, `--tui` | React Ink 交互 TUI 模式（TTY 下不传 prompt 也会自动进入） |
-| `--extension <path>` | 加载扩展文件（可重复指定；`<cwd>/.kern/extensions/` 下扩展自动加载） |
+| `--extension <path>` | 加载扩展文件（可重复指定） |
+| `--trust-project-extensions` | 允许自动加载 `<cwd>/.kern/extensions/*.ts`（默认关闭，仅信任的仓库使用；显式 `--extension` 不受影响） |
 | `-p`, `--print` | 文本模式（显式指定时优先走文本模式，不被无 prompt 默认 TUI 影响） |
 | `--json` / `--mode <text\|json>` | 输出模式（显式 `--json` / `--mode` 优先于 `-p`，不会互相覆盖回 text） |
 | `--thinking` | text 模式下流式打印思考过程（TTY 灰色显示，非 TTY 用 `▸ 思考过程` 前缀） |
@@ -185,7 +186,7 @@ bun run cli -i \
 ## 最小扩展机制（插件化、不污染内核）
 
 扩展宿主是 `cli` 里的 `ExtensionRunner`（`packages/cli/src/extensions/`），**`@kern/agent` 和 `@kern/ai` 代码零改动**：
-- 放置位置：把扩展文件放进项目的 `.kern/extensions/*.ts`（自动加载），或用 `--extension <路径>` 显式指定（可重复多个）。
+- 放置位置：把扩展文件放进项目的 `.kern/extensions/*.ts`（默认不自动加载，需要显式加 `--trust-project-extensions`），或用 `--extension <路径>` 显式指定（可重复多个，始终允许）。
 - 扩展写法：默认导出一个 `factory(api)` 函数，可用三个 API：
   - `api.registerTool(tool)`：注册自定义工具（并入模型可用工具列表，`/tools` 可见）；
   - `api.onBeforeToolCall(handler)`：拦截危险工具调用（返回 `{ block: true, reason }`，首个 block 短路，支持 `terminate`）；
@@ -269,7 +270,7 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 
 ```bash
 bun run check        # typecheck + lint + format:check + test
-bun test packages    # 239 条测试（含 TUI 组件与交互控制器测试）
+bun test packages    # 241 条测试（含 TUI 组件与交互控制器测试）
 bun run typecheck
 bun run lint
 bun run format

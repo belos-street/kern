@@ -46,6 +46,7 @@ interface CliArgs {
   choose: boolean
   reasoningEffort?: ReasoningEffort
   extensions: string[]
+  trustProjectExtensions: boolean
   maxTurns?: number
   contextWindow?: number
   version: boolean
@@ -65,6 +66,7 @@ export function parseArgs(argv: string[]): CliArgs {
     local: false,
     choose: false,
     extensions: [],
+    trustProjectExtensions: false,
     version: false,
     help: false
   }
@@ -115,6 +117,9 @@ export function parseArgs(argv: string[]): CliArgs {
         break
       case '--extension':
         args.extensions.push(takeValue(token))
+        break
+      case '--trust-project-extensions':
+        args.trustProjectExtensions = true
         break
       case '--thinking':
         args.thinking = true
@@ -373,7 +378,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   }
   const resolvedSessionManager = sessionManager ?? SessionManager.create(cwd)
 
-  const extensionFiles = [...discoverExtensionFiles(cwd), ...args.extensions]
+  const extensionFiles = [
+    ...(args.trustProjectExtensions ? discoverExtensionFiles(cwd) : []),
+    ...args.extensions
+  ]
   let extensionRunner: ExtensionRunner | null = null
   let refreshExtensionsUi: (() => void) | undefined
   if (extensionFiles.length > 0) {
