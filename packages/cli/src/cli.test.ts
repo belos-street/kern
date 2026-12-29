@@ -6,10 +6,11 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { buildOpenAICompatibleHeaders, parseArgs } from './cli.ts'
 
 const cliPath = join(import.meta.dir, 'cli.ts')
@@ -179,6 +180,12 @@ describe('parseArgs precedence', () => {
     expect(parseArgs(['hi']).maxTurns).toBeUndefined()
     expect(() => parseArgs(['--max-turns', '0', 'hi'])).toThrow('Invalid --max-turns')
     expect(() => parseArgs(['--max-turns', 'abc', 'hi'])).toThrow('Invalid --max-turns')
+  })
+
+  test('parses -c and --continue flags', () => {
+    expect(parseArgs(['-c', '-p', 'hi']).continueSession).toBe(true)
+    expect(parseArgs(['--continue', '-p', 'hi']).continueSession).toBe(true)
+    expect(parseArgs(['-p', 'hi']).continueSession).toBe(false)
   })
 
   test('parses version, tui aliases and context window', () => {
@@ -372,6 +379,164 @@ describe('CLI', () => {
       'assistant',
       'user'
     ])
+  })
+
+  test('--continue resumes the latest session for the cwd across CLI calls', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    const requests: MockRequest[] = []
+    const baseUrl = startMockServer((request) => {
+      requests.push(request)
+      return sseResponse([
+        { choices: [{ delta: { content: 'Mock reply' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    })
+    const baseArgs = ['--base-url', baseUrl, '--api-key', 'k', '--model', 'm', '--cwd', projectDir]
+
+    const first = await runCli([...baseArgs, '-p', 'first question'], {
+      KERN_SESSION_DIR: sessionDir
+    })
+    expect(first.exitCode).toBe(0)
+    expect(first.stderr).toBe('')
+    const filesAfterFirst = findSessionFiles(sessionDir)
+    expect(filesAfterFirst).toHaveLength(1)
+
+    const second = await runCli([...baseArgs, '--continue', '-p', 'second question'], {
+      KERN_SESSION_DIR: sessionDir
+    })
+    expect(second.exitCode).toBe(0)
+    expect(second.stderr).toBe('')
+    expect(second.stdout).toBe('Mock reply\n')
+    expect(findSessionFiles(sessionDir)).toEqual(filesAfterFirst)
+
+    expect(requests).toHaveLength(2)
+    expect(requests[1]?.body.messages.map((message) => message.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'user'
+    ])
+    expect(requests[1]?.body.messages[1]?.content).toBe('first question')
+    expect(requests[1]?.body.messages[2]?.content).toBe('Mock reply')
+    expect(requests[1]?.body.messages[3]?.content).toBe('second question')
+  })
+
+  test('--continue starts a new session when no history exists and notifies stderr', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'fresh-project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+    const baseUrl = startMockServer(() =>
+      sseResponse([
+        { choices: [{ delta: { content: 'fresh' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    )
+
+    const result = await runCli(
+      [
+        '--continue',
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '--cwd',
+        projectDir,
+        '-p',
+        'hello'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toBe('fresh\n')
+    expect(result.stderr).toContain('未找到当前目录的历史会话')
+    expect(findSessionFiles(sessionDir)).toHaveLength(1)
+  })
+
+  test('--continue conflicts with --session and exits 1 without creating sessions', async () => {
+    const workDir = makeTempDir()
+    const sessionDir = join(workDir, 'sessions')
+    const result = await runCli(
+      ['--continue', '--session', '/tmp/does-not-matter.jsonl', '-p', 'hi'],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('--continue')
+    expect(result.stderr).toContain('--session')
+    expect(existsSync(sessionDir)).toBe(false)
+  })
+
+  test('--continue skips corrupt session files with warnings and resumes an older valid one', async () => {
+    const workDir = makeTempDir()
+    const projectDir = join(workDir, 'project')
+    const sessionDir = join(workDir, 'sessions')
+    mkdirSync(projectDir, { recursive: true })
+
+    const requests: MockRequest[] = []
+    const baseUrl = startMockServer((request) => {
+      requests.push(request)
+      return sseResponse([
+        { choices: [{ delta: { content: 'old reply' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    })
+    const baseArgs = ['--base-url', baseUrl, '--api-key', 'k', '--model', 'm', '--cwd', projectDir]
+
+    const first = await runCli([...baseArgs, '-p', 'older question'], {
+      KERN_SESSION_DIR: sessionDir
+    })
+    expect(first.exitCode).toBe(0)
+    const validFile = findSessionFiles(sessionDir)[0]!
+    const oldTime = new Date(Date.now() - 10_000)
+    utimesSync(validFile, oldTime, oldTime)
+
+    const dir = dirname(validFile)
+    const corruptHeader = join(dir, 'corrupt-header.jsonl')
+    writeFileSync(corruptHeader, 'not json at all\n', 'utf8')
+    const corruptBody = join(dir, 'corrupt-body.jsonl')
+    writeFileSync(
+      corruptBody,
+      `${JSON.stringify({
+        type: 'session',
+        version: 2,
+        id: 'corrupt-body',
+        timestamp: new Date().toISOString(),
+        cwd: projectDir
+      })}\n${JSON.stringify({
+        type: 'message',
+        id: 'bad',
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        message: null
+      })}\n`,
+      'utf8'
+    )
+    const newer = new Date()
+    utimesSync(corruptHeader, newer, newer)
+    utimesSync(corruptBody, newer, newer)
+
+    const second = await runCli([...baseArgs, '--continue', '-p', 'resume me'], {
+      KERN_SESSION_DIR: sessionDir
+    })
+    expect(second.exitCode).toBe(0)
+    expect(second.stdout).toBe('old reply\n')
+    expect(second.stderr).toContain('跳过损坏的会话文件')
+    expect(second.stderr).toContain('corrupt-header.jsonl')
+    expect(second.stderr).toContain('corrupt-body.jsonl')
+    expect(requests).toHaveLength(2)
+    expect(requests[1]?.body.messages.map((message) => message.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'user'
+    ])
+    expect(requests[1]?.body.messages[1]?.content).toBe('older question')
   })
 
   test('local server mode supports DEFAULT_MODEL from .env and --no-api-key', async () => {
@@ -1019,6 +1184,7 @@ describe('CLI', () => {
     expect(help.stdout).toContain('-tui')
     expect(help.stdout).toContain('--choose')
     expect(help.stdout).toContain('--trust-project-extensions')
+    expect(help.stdout).toContain('--continue')
     expect(help.stdout).toContain('-v, --version')
 
     const colored = await runCli(['-h'], { FORCE_COLOR: '1' })

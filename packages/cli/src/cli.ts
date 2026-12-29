@@ -34,6 +34,7 @@ interface CliArgs {
   prompt?: string
   cwd?: string
   session?: string
+  continueSession: boolean
   model?: string
   baseUrl?: string
   apiKey?: string
@@ -58,6 +59,7 @@ interface CliArgs {
 export function parseArgs(argv: string[]): CliArgs {
   const args: CliArgs = {
     mode: 'text',
+    continueSession: false,
     noApiKey: false,
     listModels: false,
     thinking: false,
@@ -158,6 +160,10 @@ export function parseArgs(argv: string[]): CliArgs {
         break
       case '--session':
         args.session = takeValue(token)
+        break
+      case '-c':
+      case '--continue':
+        args.continueSession = true
         break
       case '--model':
         args.model = takeValue(token)
@@ -290,6 +296,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     process.stdout.write(`kern ${readCliVersion()}\n`)
     return 0
   }
+  if (args.session && args.continueSession) {
+    process.stderr.write('Error: --continue 与 --session 不能同时使用。\n')
+    return 1
+  }
   if (args.choose) {
     if (args.prompt !== undefined || args.mode === 'json' || args.listModels) {
       process.stderr.write(
@@ -386,7 +396,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
 
   const { modelId, baseUrl, apiKey } = connection
 
-  const sessionManager = args.session ? SessionManager.open(resolve(args.session)) : undefined
+  let sessionManager: SessionManager | undefined = args.session
+    ? SessionManager.open(resolve(args.session))
+    : undefined
   const cwd = args.cwd
     ? resolve(args.cwd)
     : sessionManager
@@ -397,6 +409,25 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       `Error: 工作目录不存在或不是目录: ${cwd}\n请先用 mkdir -p 创建该目录，或用 --cwd 指定一个已存在的目录。\n`
     )
     return 1
+  }
+  if (args.continueSession && !sessionManager) {
+    const warnCorrupt = (file: string, error: unknown): void => {
+      process.stderr.write(
+        `Warning: 跳过损坏的会话文件 ${file}: ${error instanceof Error ? error.message : String(error)}\n`
+      )
+    }
+    const candidates = SessionManager.list(cwd, { onInvalid: warnCorrupt })
+    for (const item of candidates) {
+      try {
+        sessionManager = SessionManager.open(item.file)
+        break
+      } catch (error) {
+        warnCorrupt(item.file, error)
+      }
+    }
+    if (!sessionManager) {
+      process.stderr.write('未找到当前目录的历史会话，已新建会话。\n')
+    }
   }
   const resolvedSessionManager = sessionManager ?? SessionManager.create(cwd)
 

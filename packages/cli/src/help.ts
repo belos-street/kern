@@ -35,6 +35,7 @@ Options:
   --list-models             Query GET {base-url}/models and exit
   --cwd <dir>               Working directory (default: current directory)
   --session <file>          Resume an existing session JSONL file
+  -c, --continue            Resume the most recent session for the current directory
   --extension <path>        Load an extension module (repeatable)
   --trust-project-extensions
                             Auto-load <cwd>/.kern/extensions/*.ts (off by default; trusted repos only)
