@@ -2,6 +2,7 @@
 
 > 目标：像 PI 一样支持「用 TypeScript 文件给 agent 加能力」，但**不在 `agent` 内核里加插件系统**。
 > 核心手法一句话：**插件住在 `cli`（harness）层，由 `ExtensionRunner` 把 N 个插件的 handler 聚合成传给 `Agent` 的 4~6 个回调函数。**
+> **现状差距（2026-12-27）**：当前代码只有最小版 `ExtensionRunner`（`packages/cli/src/extensions/runner.ts`），API 为 `registerTool` / `onBeforeToolCall` / `setStatus`，handler 入参是 `{ toolCallId, toolName, args }`，尚无 `types.ts`、`on(event)`、`registerCommand`、`appendEntry`、`appendSystemPrompt`、`ctx.confirm`、`after_tool_call` / `context` 聚合与 `session_start`。CLI 已有 `--extension` 与 `--trust-project-extensions`（项目 `.kern/extensions` 默认不自动加载），尚无 `-e` 短参、`--no-extensions` 与 builtin extensions。本文描述 M4b 目标设计，落地前按差距补 change spec。
 
 ## 一、为什么不用旧草案的「内核插件协议 + 洋葱管线」
 
@@ -59,6 +60,15 @@ export interface ExtensionContext {
 }
 ```
 
+### 加载、注册与异常契约（实现前必须定死）
+
+- **加载与注册时序**：`load factories` → 收集 `tools` / `systemPrompt` / `commands` → 构建 systemPrompt 与 `AgentSession` → emit `session_start`。`appendSystemPrompt` 必须在构建 systemPrompt 前收集；`registerTool` 若发生在 Agent 构造后需同步更新 `agent.state.tools`。
+- **handler 异常隔离**：扩展是第三方代码，Runner 统一 catch，不能依赖内核偶然行为。`before_tool_call` 异常按 **fail-closed**（返回 `{ block: true, reason }`）；`after_tool_call` / `context` / `agent_end` / `turn_end` 等异常按 **fail-open**（记录并跳过该扩展，不终止整轮 run）。
+- **使用校验后的参数**：`before_tool_call` 应使用校验后的 `args`，不要用原始 `toolCall.arguments`；路径保护对 `write` / `edit` 用规范化路径校验；`bash` 命令字符串匹配不是安全边界，真实安全靠审批或沙箱。
+- **工具重名**：扩展与内置工具或扩展之间重名时，在加载阶段显式报错并跳过/拒绝，禁止静默覆盖。
+- **context 管线顺序**：`transformContext`（compaction 重建 + 扩展 context 变换）→ `filterReplayableMessages` → 自定义 `convertToLlm`；扩展不得原地修改共享消息数组，需复制后再改。
+- **`CustomEntry` 依赖**：`appendEntry` 依赖 `session-compaction.md` 的 `custom` entry 类型与读接口（建议 `SessionManager.getCustomEntries(customType?)` 并在 `ExtensionContext` 暴露只读查询），排在 M5b 之后。
+
 ### 支持的事件与返回约定（Runner 负责聚合）
 
 | 事件名 | 触发时机 | 返回值与聚合规则（Runner 内部实现） |
@@ -97,12 +107,12 @@ const protectEnv: ExtensionFactory = (pi) => {
   pi.appendSystemPrompt('安全规则：禁止修改或读取项目里的 .env 密钥文件。')
 
   pi.on('before_tool_call', (event, ctx) => {
-    const { toolCall } = event
-    if (toolCall.name !== 'write' && toolCall.name !== 'edit' && toolCall.name !== 'bash') return
+    const { toolName, args } = event
+    if (toolName !== 'write' && toolName !== 'edit' && toolName !== 'bash') return
 
-    // 极简防御演示：检测参数里是否出现 .env（生产级可用路径解析校验真实目标文件）
-    const text = JSON.stringify(toolCall.arguments)
-    if (/(^|[\s/"']) \.?env(\b|["'\s]|$)/.test(text.replace(/\s+/g, ' ')) || text.includes('.env')) {
+    // 使用校验后的 args；write/edit 应对规范化路径检查，bash 字符串匹配不是安全边界（真实安全靠审批/沙箱）
+    const text = JSON.stringify(args ?? {})
+    if (text.includes('.env')) {
       return { block: true, reason: '扩展 protect-env 已拦截：禁止修改 .env 相关文件。' }
     }
   })
@@ -125,7 +135,7 @@ PI 的一个重要技巧：把 CLI 的一些非核心能力做成「默认加载
 
 1. 在 `packages/cli/src/extensions/` 写 `types.ts`、`runner.ts`、`loader.ts`（约 250~350 行总量）。
 2. `AgentSession` 构造函数增加可选参数 `extensions?: ExtensionFactory[]`，在构造末尾跑 `session_start`；把 `runner` 的 hooks 传给 `Agent`（注意：当用户自己传了 `agentOptions.beforeToolCall` 时，和 Runner 的聚合结果按顺序串联）。
-3. CLI 加 `-e, --extension <path>`（可重复）和 `--no-extensions` 参数。
+3. CLI 加 `-e, --extension <path>`（可重复）、`--trust-project-extensions`（项目 `.kern/extensions` 自动加载默认关闭，仅显式开启）和 `--no-extensions` 参数。
 4. 写测试：
    - 两个扩展都注册同名/不同名工具；
    - 扩展 A 在 `before_tool_call` 允许、扩展 B 拦截时，B 的 block 生效且工具没执行；

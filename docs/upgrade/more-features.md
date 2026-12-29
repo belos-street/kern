@@ -52,6 +52,8 @@ PI 的 skill 设计非常优雅，**完全不靠插件 API 也能做**：
 
 ## 4. 第二 Provider：Anthropic Messages（验证协议中立性）
 
+> **状态（2026-12-27）**：本节目前是提纲，正式动工前需按 spec-first 写 change 文档，至少补齐：thinking signature 回放策略、`reasoningEffort` 的 Provider 中立性、`tool_result` 分组规则、完整 SSE 错误与 `stop_reason`、usage 归一化、`max_tokens` / 鉴权配置、Provider 契约测试清单。
+
 - **位置**：`packages/ai/src/providers/anthropic.ts`（`packages/ai` 的新增文件，不改已有类型）。
 - **映射关系**（正好检验 `AssistantMessageEvent` 设计得好不好）：
 
@@ -84,6 +86,8 @@ PI 的 skill 设计非常优雅，**完全不靠插件 API 也能做**：
 - **会话导出 / 统计**：订阅 `message_end` 累加 `usage`，`agent_end` 在 stderr 打印一行汇总（`tokens: in 1234 / out 567`）；导出 Markdown/HTML 对话记录脚本放 `scripts/` 即可。
 
 ## 7. 优先级建议汇总（一图流决策）
+
+> **注（2026-12-27）**：以下「第一批~第四批」是早期候选草案，当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准（P1：Anthropic Provider → M5b compaction/分支；其余冻结/可选）。
 
 按「花小力气立刻提升可用性 → 打通插件底座 → 做交互与上下文管理 → 验证生态扩展」推进：
 

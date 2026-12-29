@@ -49,17 +49,18 @@
 
 ## 四、建议演进顺序（里程碑）
 
-按「先能日常用、再能扩展、再加交互」的顺序学习收益最大：
+当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准：**P1 先做 Anthropic Provider → M5b compaction/分支**；M4a 随后；M4b / M4c / M6b MCP / M7 冻结为可选。下表按历史里程碑整理功能与验收标准，并标注当前状态：
 
-| 里程碑 | 主题 | 交付物 | 验收标准 |
-| --- | --- | --- | --- |
-| M4a | 会话实用化 | `--continue` 继续最近会话；上下文文件向上找 `AGENTS.md`；token 用量 footer | 关掉终端后 `--continue` 能接着聊，JSONL 连续无重复 user 消息 |
-| M4b | 插件系统（最小版） | `cli` 的 `ExtensionRunner` + 3 个内置扩展示例（审批、`.env` 保护、Git 快照） | 不开启插件时 `agent` 行为不变；删掉一个插件包程序照常运行 |
-| M4c | 工具扩展 + Skills | 新包 `@kern/tools`（grep/glob/ls）+ skills 发现与 `/skill:name` | 只用 `read` 就能按技能描述加载 `SKILL.md` 并完成任务 |
-| M5a | 极简 TUI / REPL | 新包 `@kern/tui`（先简单全屏/重绘输入框）+ `interactive` 模式 | 流式打字不闪屏、工具调用有折叠摘要、Esc 能中断、运行中输入能 steer |
-| M5b | Compaction + 分支 | compaction entry 自动/手动压缩；`--resume` 与历史分支选择 | 长会话压缩后模型仍记得前文关键结论；`buildMessages` 正确跳过被压缩段 |
-| M6 | MCP 与更多 Provider | `@kern/mcp` 插件（stdio 优先）+ Anthropic Messages Provider | 接入一个真实本地 MCP server（如 filesystem）可调其工具；Anthropic 跑通工具回路 |
-| M7（可选） | RPC / SDK 打磨 | `--mode rpc`（stdin/stdout JSONL 协议）+ 导出入口整理 | 另一个脚本用管道驱动 Kern 完成两轮 prompt |
+| 里程碑 | 优先级 / 状态 | 主题 | 交付物 | 验收标准 |
+| --- | --- | --- | --- | --- |
+| M4a | P2 待做（token footer 已完成） | 会话实用化 | `--continue` 继续最近会话；上下文文件向上找 `AGENTS.md`；token 用量 footer | 关掉终端后 `--continue` 能接着聊，JSONL 连续无重复 user 消息 |
+| M4b | P3 冻结（最小 `ExtensionRunner` 已完成） | 插件系统 | 完整 `ExtensionRunner` + 3 个内置扩展示例（审批、`.env` 保护、Git 快照） | 不开启插件时 `agent` 行为不变；删掉一个插件包程序照常运行 |
+| M4c | P3 冻结 | 工具扩展 + Skills | 新包 `@kern/tools`（grep/glob/ls）+ skills 发现与 `/skill:name` | 只用 `read` 就能按技能描述加载 `SKILL.md` 并完成任务 |
+| M5a | **已完成** | TUI / REPL | `@kern/tui`（React Ink）+ `interactive` 模式 + 启动选择器 | 流式打字不闪屏、工具调用有折叠摘要、Esc 能中断、运行中输入能 steer |
+| M5b | **P1 主线** | Compaction + 分支 | compaction entry 自动/手动压缩；`/compact`、`/fork`、`/branch`、`/tree` | 长会话压缩后模型仍记得前文关键结论；`buildMessages` 正确跳过被压缩段 |
+| M6a | **P1 主线** | 第二 Provider | Anthropic Messages Provider（先补 Provider 契约测试） | Anthropic 跑通工具回路，验证事件协议与 `Models` 中立性 |
+| M6b | P3 冻结 | MCP | `@kern/mcp` 插件（stdio 优先） | 接入一个真实本地 MCP server（如 filesystem）可调其工具 |
+| M7（可选） | P3 冻结 | RPC / SDK 打磨 | `--mode rpc`（stdin/stdout JSONL 协议）+ 导出入口整理 | 另一个脚本用管道驱动 Kern 完成两轮 prompt |
 
 > 每个里程碑落地前都按 `.agents/rules/spec-first.md` 在 `docs/changes/<change-id>/` 出三层方案再动源码。
 

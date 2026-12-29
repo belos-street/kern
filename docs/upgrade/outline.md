@@ -2,7 +2,7 @@
 
 > 定位：按「要做什么 → 对应详细文档 → 当前状态 / 缺口」汇总后续升级计划。
 > 三条铁律、扩展挂点对照与里程碑总表见 [README.md](./README.md)；每个复杂变更动工前仍按 `spec-first` 在 `docs/changes/<change-id>/` 写三层文档。
-> 最近更新：2026-12-27（当前基线：241 条测试通过）。
+> 最近更新：2026-12-27（当前基线：246 条测试通过）。
 
 ## 一、当前基线（已完成）
 
@@ -10,8 +10,8 @@
 - **TUI（M5a 已基本完成）**：`@kern/tui` 基于 React Ink；对话流、流式思考块折叠、工具卡片、错误浮层、输入框历史 / IME 光标 / 聚焦动画 / 长输入视口、Spinner `useAnimation`、Overlay 滚动、双行状态栏、启动 Radio 选择器 `--choose`。
 - **CLI 启动选项**：`--local`、`--reasoning-effort` / `KERN_REASONING_EFFORT`、`--context-window` / 本地 LM Studio 上下文自动探测、`-v` / `-tui`、彩色 `--help`。
 - **最小扩展运行时**：`cli` 的 `ExtensionRunner` 已支持 `registerTool`、`onBeforeToolCall`、`setStatus`、`/plugins` `/tools` 面板；项目内 `.kern/extensions/*.ts` **默认不自动加载**，需显式 `--trust-project-extensions`（或显式 `--extension`）。
-- **P0 安全与可复现性修复**：测试子进程环境已隔离宿主 `NO_COLOR` / `FORCE_COLOR` / `TERM` / `CI` 与 `KERN_*` / `OPENAI_*` / `LOCAL_*` 变量；`AgentSession` 的 `convertToLlm` 统一过滤不可回放的 `error` / `aborted` / 空助手消息，不再依赖单个 Provider 兜底。
-- **测试与工程**：`bun run check`（typecheck + lint + format:check + test）241 pass / 0 fail；真实 PTY 验收流程已建立。
+- **P0 安全与可复现性修复**：测试子进程环境已隔离宿主 `NO_COLOR` / `FORCE_COLOR` / `TERM` / `CI` 与 `KERN_*` / `OPENAI_*` / `LOCAL_*` 变量；`AgentSession` 的 `convertToLlm` 统一过滤不可回放的 `error` / `aborted` / 空助手消息，不再依赖单个 Provider 兜底；Usage 统一为 `input = 非缓存输入`（修复缓存 token 双计）；`/new` 改为切换新会话文件，避免旧 leaf 复活。
+- **测试与工程**：`bun run check`（typecheck + lint + format:check + test）246 pass / 0 fail；真实 PTY 验收流程已建立。
 
 ## 二、后续功能优先级（2026-12-27 定）
 
@@ -19,7 +19,7 @@
 
 | 优先级 | 功能 | 对应文档 | 状态 / 说明 |
 | --- | --- | --- | --- |
-| **P0** | 测试环境隔离、扩展信任边界（默认关闭项目自动加载）、失败助手消息统一过滤 | 本文「一、当前基线」、[architecture.md](../architecture.md) | **已完成**，先保证测试可复现与运行安全 |
+| **P0** | 测试环境隔离、扩展信任边界（默认关闭项目自动加载）、失败助手消息统一过滤、Usage 语义去重、`/new` 新会话切换 | 本文「一、当前基线」、[architecture.md](../architecture.md) | **已完成**，先保证测试可复现、上下文统计正确与运行安全 |
 | **P1** | **Anthropic Messages Provider**（第二 Provider，验证事件协议与 `Models` 中立性） | [more-features.md](./more-features.md) 第四节 | **下一步先做**；同步补 Provider 契约测试 |
 | **P1** | **M5b compaction + 会话分支**（`/compact`、`/fork`、`/branch`、`/tree`） | [session-compaction.md](./session-compaction.md) | 主线第二项；验证 `transformContext` 与 JSONL 树字段 |
 | **P2** | M4a `--continue` + 向上查找 `AGENTS.md` 注入（token footer 已完成） | [session-compaction.md](./session-compaction.md) 第五节、[README.md](./README.md) M4a | 主线后或穿插的小改动；`AGENTS.md` 注入需先补详细设计 |
@@ -30,7 +30,9 @@
 
 ## 三、后续功能大纲
 
-### 1. M4a 会话实用化（建议优先，改动小、收益直接）
+> 本节按功能归档详情，**实际推进顺序以第二节 P 表为准**；各里程碑下的「当前状态」随实现更新。
+
+### 1. M4a 会话实用化（P2）
 
 - **要新增的功能**：
   - `-c` / `--continue`：自动恢复当前目录最近一次会话，跨 CLI 调用延续多轮。
@@ -133,7 +135,7 @@
 1. **`AGENTS.md` 自动注入**：目前只在里程碑与优先级摘要出现；需要补搜索起点、向上查找规则、多文件合并 / 覆盖、注入位置与 token 预算。
 2. **Git 快照扩展**：只在 `agent_end` / builtin / `CustomEntry` 示例中提及；需要补快照触发时机、存储格式、回滚命令与验收标准。
 3. **TUI 可选增强**：斜杠补全、Markdown 渲染、运行时 `/model` 切换没有独立方案；需要时单独开 change-id。
-4. **路线图现状同步**：`README.md` 的 M5a / M4b 描述仍带「未来时」，推进下一里程碑时应同步更新为当前完成度，并保留历史决策记录（只追加不覆盖）。
+4. **历史决策记录**：`decisions.md` 只追加不覆盖；若未来启用 `model_change` 运行时切换等与既有决策冲突的能力，需要新增决策条目说明修订原因。
 
 ## 六、建议推进顺序
 
