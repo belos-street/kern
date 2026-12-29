@@ -4,10 +4,11 @@
  */
 
 import type { Message, ReasoningEffort } from '@kern/ai'
-import type { AgentEvent } from '@kern/agent'
+import type { AgentEvent, AgentMessage } from '@kern/agent'
 import type { ChatEntry, OverlayViewModel, StatusFooterProps, ThinkingMode } from '@kern/tui'
 import type { AgentSession } from '../agent-session.ts'
 import type { ExtensionRunner } from '../extensions/runner.ts'
+import type { SessionEntry } from '../session-manager.ts'
 import { applyAgentEvent, createChatViewState, type ChatViewState } from './adapter.ts'
 import { computeCacheHitRate, computeContextUsage, computeUsageTotals } from './stats-provider.ts'
 
@@ -35,6 +36,7 @@ export class InteractiveController {
   private thinkingMode: ThinkingMode = 'auto'
   private isStreaming = false
   private streamingLabel: string | undefined
+  private compacting = false
   private overlay: OverlayViewModel | null = null
   private closed = false
   private entrySeq = 0
@@ -76,8 +78,25 @@ export class InteractiveController {
     const text = rawText.trim()
     if (!text) return
 
+    if (this.compacting) {
+      this.overlay = {
+        title: '正在压缩上下文',
+        lines: ['请等待压缩完成，或按 Esc 取消当前压缩。']
+      }
+      this.emit()
+      return
+    }
+
     if (text.startsWith('/')) {
-      this.runCommand(text)
+      try {
+        await this.runCommand(text)
+      } catch (error) {
+        this.overlay = {
+          title: '命令执行失败',
+          lines: [error instanceof Error ? error.message : String(error)]
+        }
+        this.emit()
+      }
       return
     }
 
@@ -107,6 +126,10 @@ export class InteractiveController {
   /** Esc / Ctrl+C（运行中）：若弹窗开着先关弹窗，否则中断当前模型流与子进程。 */
   abort(): void {
     if (this.closed) return
+    if (this.compacting) {
+      this.session.abort()
+      return
+    }
     if (this.overlay) {
       this.overlay = null
       this.emit()
@@ -143,7 +166,7 @@ export class InteractiveController {
     this.listeners.clear()
   }
 
-  private runCommand(raw: string): void {
+  private async runCommand(raw: string): Promise<void> {
     const [cmd, ...rest] = raw.split(/\s+/)
     switch (cmd) {
       case '/exit':
@@ -181,6 +204,136 @@ export class InteractiveController {
         }
         this.emit()
         return
+      case '/compact': {
+        if (this.session.agent.state.isStreaming) {
+          this.overlay = {
+            title: '无法压缩',
+            lines: ['当前正在运行，请先按 Esc 中断或等待完成。']
+          }
+          this.emit()
+          return
+        }
+        if (this.compacting) {
+          this.overlay = {
+            title: '正在压缩上下文',
+            lines: ['请等待当前压缩完成，或按 Esc 取消。']
+          }
+          this.emit()
+          return
+        }
+        this.compacting = true
+        this.isStreaming = true
+        this.streamingLabel = '正在压缩上下文…'
+        this.overlay = null
+        this.emit()
+        try {
+          const result = await this.session.compact()
+          this.overlay = {
+            title: '上下文已压缩',
+            lines: [
+              `保留起点：${result.firstKeptEntryId ?? '仅摘要（全部压缩）'}`,
+              `压缩前约 ${result.tokensBefore} tokens`,
+              `摘要：${truncateDisplay(result.summary, 160)}`
+            ]
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          if (message.includes('timed out')) {
+            this.overlay = { title: '压缩超时', lines: [message] }
+          } else if (message.includes('aborted')) {
+            this.overlay = { title: '已取消压缩', lines: ['上下文未被修改。'] }
+          } else {
+            this.overlay = { title: '无法压缩', lines: [message] }
+          }
+        } finally {
+          this.compacting = false
+          this.isStreaming = false
+          this.streamingLabel = undefined
+        }
+        this.emit()
+        return
+      }
+      case '/fork': {
+        if (this.session.agent.state.isStreaming) {
+          this.overlay = {
+            title: '无法 Fork',
+            lines: ['当前正在运行，请先按 Esc 中断或等待完成。']
+          }
+          this.emit()
+          return
+        }
+        try {
+          const next = this.session.forkSession()
+          this.currentGroup = null
+          this.activeAssistantIndex = -1
+          this.overlay = {
+            title: '已 Fork 到新会话',
+            lines: [`新会话文件：${next.getSessionFile() ?? '（内存会话，不落盘）'}`]
+          }
+        } catch (error) {
+          this.overlay = {
+            title: '无法 Fork',
+            lines: [error instanceof Error ? error.message : String(error)]
+          }
+        }
+        this.emit()
+        return
+      }
+      case '/branch': {
+        const targetId = rest[0]
+        if (!targetId) {
+          this.overlay = {
+            title: '用法',
+            lines: ['/branch <entryId> — entryId 可通过 /tree 查看（8 位 hex）']
+          }
+          this.emit()
+          return
+        }
+        if (this.session.agent.state.isStreaming) {
+          this.overlay = {
+            title: '无法切换分支',
+            lines: ['当前正在运行，请先按 Esc 中断或等待完成。']
+          }
+          this.emit()
+          return
+        }
+        try {
+          this.session.branchTo(targetId)
+          this.entries = []
+          this.currentGroup = null
+          this.activeAssistantIndex = -1
+          this.overlay = {
+            title: `已切换到分支 ${targetId}`,
+            lines: [
+              '上下文已从该节点重建，后续消息将写入这条新分支（仅内存 leaf，退出重开会回到文件末尾）。'
+            ]
+          }
+        } catch (error) {
+          this.overlay = {
+            title: '无法切换分支',
+            lines: [error instanceof Error ? error.message : String(error)]
+          }
+        }
+        this.emit()
+        return
+      }
+      case '/tree': {
+        const manager = this.session.sessionManager
+        const entries = manager.getAllEntries()
+        const branchIds = new Set(manager.getBranch().map((entry) => entry.id))
+        this.overlay = {
+          title: `会话树（${entries.length} 个 entry · ●=当前分支 · /branch <id> 切换）`,
+          lines:
+            entries.length === 0
+              ? ['（暂无 entry）']
+              : entries.map(
+                  (entry) =>
+                    `${branchIds.has(entry.id) ? '●' : '○'} ${entry.id} ${describeSessionEntry(entry)}`
+                )
+        }
+        this.emit()
+        return
+      }
       case '/plugins':
         this.overlay = this.buildPluginsOverlay()
         this.emit()
@@ -202,6 +355,10 @@ export class InteractiveController {
             '/plugins    查看已加载扩展与它们注册的工具',
             '/tools      查看模型可调用的全部工具',
             '/new        开启新会话（清空上下文，旧会话文件保留）',
+            '/compact    压缩当前上下文为摘要（失败不改变会话）',
+            '/fork       复制当前分支到新会话文件并继续',
+            '/branch <id> 切到历史节点继续（entryId 见 /tree）',
+            '/tree       查看会话树与 entry id',
             '/exit       退出交互模式（空闲时 Ctrl+C 也可退出）',
             '快捷键      Tab 切换思考模式；Esc 关弹窗或中断运行'
           ]
@@ -394,5 +551,60 @@ export class InteractiveController {
 
   private emit(): void {
     for (const listener of this.listeners) listener()
+  }
+}
+
+function truncateDisplay(text: string, maxChars: number): string {
+  const single = text.replace(/\s+/g, ' ').trim()
+  if (single.length <= maxChars) return single
+  return `${single.slice(0, maxChars)}…`
+}
+
+function messageTextOf(content: string | Array<{ type: string; text?: string }>): string {
+  if (typeof content === 'string') return content
+  return content
+    .map((block) => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
+    .join(' ')
+}
+
+function describeMessage(message: AgentMessage): string {
+  switch (message.role) {
+    case 'user':
+      return `user: ${truncateDisplay(messageTextOf(message.content), 60)}`
+    case 'assistant': {
+      const text = message.content
+        .map((block) => (block.type === 'text' ? block.text : ''))
+        .join(' ')
+      const tools = message.content
+        .filter((block) => block.type === 'toolCall')
+        .map((block) => (block.type === 'toolCall' ? block.name : ''))
+      if (text.trim() !== '') return `assistant: ${truncateDisplay(text, 60)}`
+      if (tools.length > 0) return `assistant: 工具调用 ${tools.join(', ')}`
+      return `assistant: (${message.stopReason})`
+    }
+    case 'toolResult':
+      return `toolResult(${message.toolName}${message.isError ? ' 错误' : ''}): ${truncateDisplay(
+        messageTextOf(message.content),
+        60
+      )}`
+    case 'system':
+      return `system: ${truncateDisplay(message.content, 60)}`
+    default:
+      return String((message as { role?: unknown }).role ?? 'message')
+  }
+}
+
+function describeSessionEntry(entry: SessionEntry): string {
+  switch (entry.type) {
+    case 'message':
+      return describeMessage(entry.message)
+    case 'compaction':
+      return `compaction(保留起点 ${entry.firstKeptEntryId ?? '无'}, 约 ${entry.tokensBefore} tokens): ${truncateDisplay(entry.summary, 60)}`
+    case 'custom':
+      return `custom(${entry.customType})`
+    case 'unknown':
+      return `unknown(${entry.originalType})`
+    default:
+      return entry.type
   }
 }

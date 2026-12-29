@@ -276,6 +276,99 @@ describe('InteractiveController', () => {
     controller.dispose()
   })
 
+  test('/compact /tree /branch /fork commands and /help work end to end', async () => {
+    const { session } = createHarness([
+      { content: [{ type: 'text', text: 'first answer' }] },
+      { content: [{ type: 'text', text: 'SUMMARY-TEXT' }] },
+      { content: [{ type: 'text', text: 'follow answer' }] }
+    ])
+    const controller = new InteractiveController(session, { cwdLabel: '~/p' })
+    await controller.submit('hello')
+    const firstAssistantId = session.sessionManager.getBranch()[1]!.id
+
+    await controller.submit('/compact')
+    let state = controller.getViewState()
+    expect(state.overlay?.title).toBe('上下文已压缩')
+    expect(state.overlay?.lines.join('\n')).toContain('仅摘要')
+    expect(session.sessionManager.getBranch().some((entry) => entry.type === 'compaction')).toBe(
+      true
+    )
+    expect(session.messages).toHaveLength(1)
+
+    await controller.submit('/tree')
+    state = controller.getViewState()
+    expect(state.overlay?.title).toContain('会话树')
+    const treeText = state.overlay?.lines.join('\n') ?? ''
+    expect(treeText).toContain(firstAssistantId)
+    expect(treeText).toContain('compaction(')
+    expect(treeText).toContain('●')
+
+    await controller.submit(`/branch ${firstAssistantId}`)
+    state = controller.getViewState()
+    expect(state.overlay?.title).toContain(`已切换到分支 ${firstAssistantId}`)
+    expect(state.entries).toEqual([])
+    expect(session.messages).toHaveLength(2)
+
+    await controller.submit('follow up')
+    expect(session.messages).toHaveLength(4)
+    expect(JSON.stringify(session.messages.at(-1))).toContain('follow answer')
+
+    const oldManager = session.sessionManager
+    await controller.submit('/fork')
+    state = controller.getViewState()
+    expect(state.overlay?.title).toContain('已 Fork')
+    expect(session.sessionManager).not.toBe(oldManager)
+    expect(session.sessionManager.header.id).not.toBe(oldManager.header.id)
+    expect(session.messages).toHaveLength(4)
+
+    await controller.submit('/help')
+    expect(controller.getViewState().overlay?.lines.join('\n')).toContain('/compact')
+    await controller.submit('/branch')
+    expect(controller.getViewState().overlay?.title).toBe('用法')
+    controller.dispose()
+  })
+
+  test('/compact shows progress, blocks concurrent input, and Esc aborts it', async () => {
+    const { session } = createHarness([
+      { content: [{ type: 'text', text: 'first' }] },
+      { content: [{ type: 'text', text: 'late summary' }], delayMs: 300 }
+    ])
+    const controller = new InteractiveController(session, { cwdLabel: '~/p' })
+    await controller.submit('hello')
+
+    const running = controller.submit('/compact')
+    await Bun.sleep(5)
+    expect(controller.getViewState().isStreaming).toBe(true)
+    expect(controller.getViewState().streamingLabel).toBe('正在压缩上下文…')
+    await controller.submit('blocked during compact')
+    expect(controller.getViewState().overlay?.title).toBe('正在压缩上下文')
+
+    controller.abort()
+    await running
+    const state = controller.getViewState()
+    expect(state.isStreaming).toBe(false)
+    expect(state.overlay?.title).toBe('已取消压缩')
+    expect(session.sessionManager.getBranch().some((entry) => entry.type === 'compaction')).toBe(
+      false
+    )
+    expect(session.messages).toHaveLength(2)
+    controller.dispose()
+  })
+
+  test('/tree command errors are surfaced as overlay instead of rejecting submit', async () => {
+    const { session } = createHarness([])
+    const controller = new InteractiveController(session, { cwdLabel: '~/p' })
+    const original = session.sessionManager.getBranch.bind(session.sessionManager)
+    session.sessionManager.getBranch = () => {
+      throw new Error('Broken session branch')
+    }
+    await controller.submit('/tree')
+    expect(controller.getViewState().overlay?.title).toBe('命令执行失败')
+    expect(controller.getViewState().overlay?.lines.join('\n')).toContain('Broken session branch')
+    session.sessionManager.getBranch = original
+    controller.dispose()
+  })
+
   test('exit command triggers onExit and closes controller', async () => {
     const { session } = createHarness([])
     let exited = 0
