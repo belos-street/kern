@@ -112,3 +112,9 @@
 - **结论**：从 `packages/agent/src/agent-loop.ts` 抽出工具执行子系统到同目录 `tool-execution.ts`（不从包入口导出）；`agent-loop.ts` 只保留循环与流式响应编排；`AgentEventSink` 移入 `types.ts`；`packages/agent/src/` 保持扁平，不拆 `types.ts` / `agent.ts`，不新增子目录。
 - **理由**：原 `agent-loop.ts` 698 行中约 397 行是工具执行，职责边界清晰；扁平拆分不改变公开 API、`AgentEvent` / `AgentLoopConfig` 与事件时序，既有测试直接作为行为基线。当前包 5 个源文件不值得再按目录分层，待同类文件成组（3+）或出现独立领域时再建子目录。
 - **日期**：2026-12-29
+
+## D19 · 能力评测集 KernBench 放仓库根 `evals/`，本地 auth proxy 隔离真实密钥
+
+- **结论**：建立 `evals/`（不放入 `packages/`、不新建 workspace 包）作为端到端 Agent 能力评测集，v0 含 16 个任务（13 dev + 3 holdout，6 quick，2 个 mock reliability 任务），黑盒调用 `bun --no-env-file <cli> --json ... -- <prompt>`。真实模型 API Key 只存在 runner / 本地 auth-injecting proxy 内存，CLI 只拿到 `--base-url http://127.0.0.1:<port>/v1 --no-api-key`；proxy 注入 `Authorization` 与 OpenCode `x-opencode-session`。沙箱使用临时目录 + git baseline + 文件快照（覆盖 Agent 已 commit / ignored 变更）+ scrubbed env + 临时 HOME / `KERN_SESSION_DIR`；`verify.ts` 禁止静态 import workspace 并使用动态路径。评分输出 `pass@1` / `anyPassAtTrials` / 分类别通过率 / 效率与 failureKind；`eval:validate` 纳入 `bun run check`，真实模型评测不进 check。首份基线 `evals/baselines/kernbench-v0-deepseek-v4.1-flash.json`（16/16 通过，2026-12-30）。
+- **理由**：评测工具与数据集独立于产品包依赖图，黑盒 CLI 才能测到“模型 + harness”整体；本地代理从根上避免 `bash` 工具通过 `env` 读取真实 Key，同时不改产品代码；`--no-env-file` + `KERN_DISABLE_ENV_FILES=1` 阻止 Bun / CLI 自动加载 fixture `.env`；全零 usage 启发式避免本地模型缺失 usage 时误报失败（`requiresUsage` 任务跳过单列）。
+- **日期**：2026-12-30

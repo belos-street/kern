@@ -2,12 +2,12 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：当前版本已实现（293 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、上下文压缩与会话分支（`/compact` `/fork` `/branch` `/tree`）、`--continue` 会话续跑与向上查找 `AGENTS.md`、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
+> 状态：当前版本已实现（322 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、上下文压缩与会话分支（`/compact` `/fork` `/branch` `/tree`）、`--continue` 会话续跑与向上查找 `AGENTS.md`、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏，以及端到端能力评测集 KernBench（`evals/`）。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
 >
-> 📖 新手入门教程：[docs/teaching/index.html](docs/teaching/index.html)（浏览器直接打开的离线 HTML） · 🚀 升级路线：[docs/upgrade/README.md](docs/upgrade/README.md) · 🤖 AI 协作入口：[AGENTS.md](AGENTS.md)
+> 📖 新手入门教程：[docs/teaching/index.html](docs/teaching/index.html)（浏览器直接打开的离线 HTML） · 🚀 升级路线：[docs/upgrade/README.md](docs/upgrade/README.md) · 🧪 能力评测：[docs/evals.md](docs/evals.md) · 🤖 AI 协作入口：[AGENTS.md](AGENTS.md)
 
 ## 架构
 
@@ -293,14 +293,27 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 ## 开发与验证
 
 ```bash
-bun run check        # typecheck + lint + format:check + test
-bun test packages    # 293 条测试（含 TUI 组件、交互控制器、compaction/分支与 --continue/AGENTS.md 测试）
+bun run check        # typecheck + lint + format:check + test + eval:validate
+bun test packages evals/runner    # 322 条测试（含 TUI、compaction、--continue 与 evals runner 纯函数）
 bun run typecheck
 bun run lint
 bun run format
 ```
 
-测试覆盖：事件流；JSON Schema 校验；OpenAI-compatible SSE 解析（文本 / thinking / 工具调用 / 错误 / abort / 请求体转换）；faux Provider；Agent Loop（事件顺序、并行/串行、hooks、terminate、截断、steer/followUp、错误、abort）；Agent 类；SessionManager（新建 / 恢复 / 内存 / 分支 / 损坏文件）；四个内置工具；system prompt；AgentSession；print/JSON 模式；`.env` 解析与优先级；CLI 端到端（本地 mock OpenAI 服务、会话恢复、DEFAULT_MODEL 与 `--no-api-key`、`--list-models`）。教程 3 个示例脚本已实际跑通验证。
+测试覆盖：事件流；JSON Schema 校验；OpenAI-compatible SSE 解析（文本 / thinking / 工具调用 / 错误 / abort / 请求体转换）；faux Provider；Agent Loop（事件顺序、并行/串行、hooks、terminate、截断、steer/followUp、错误、abort）；Agent 类；SessionManager（新建 / 恢复 / 内存 / 分支 / 损坏文件）；四个内置工具；system prompt；AgentSession；print/JSON 模式；`.env` 解析与优先级；CLI 端到端（本地 mock OpenAI 服务、会话恢复、DEFAULT_MODEL 与 `--no-api-key`、`--list-models`）；evals 任务校验 / 轨迹指标 / 评分聚合 / 脱敏 / auth proxy 与 mock server。教程 3 个示例脚本已实际跑通验证。
+
+## 能力评测（KernBench）
+
+`evals/` 是面向「模型 + Kern harness」的端到端能力评测集（不是单元测试）：通过黑盒 CLI 调用执行真实任务，在临时沙箱中用隐藏 `verify.ts`、事件轨迹与退出码判分，覆盖 bugfix / feature / refactor / tool-recovery / instruction / session / compaction / safety / reliability。完整说明见 [docs/evals.md](docs/evals.md)。
+
+```bash
+bun run eval:validate              # 离线校验 16 个任务集
+bun run eval:quick                 # quick 子集（默认 dev split）
+bun run eval -- --mock --split dev # 确定性 reliability 任务（无需真实模型）
+bun run eval -- --split all        # 完整 dev + holdout（真实模型经本地 auth proxy，Key 不进 bash 环境）
+```
+
+真实 API Key 只存在于 runner / 本地代理内存，CLI 只拿到本地 proxy URL + `--no-api-key`；落盘产物统一脱敏。`evals/results/` 已 gitignore，基线摘要放 `evals/baselines/`（首份基线：`deepseek-v4.1-flash` 16/16）。
 
 ## 目录结构
 
@@ -312,8 +325,10 @@ kern/
 │   ├── cli/      @kern/cli（含扩展宿主与交互控制器）
 │   └── tui/      @kern/tui（React Ink 纯视图组件，ink/react 依赖隔离于此）
 ├── examples/extensions/     # 示例扩展（hello-status.ts）
+├── evals/                   # KernBench 能力评测：runner / mocks / tasks（不是 workspace 包）
 ├── docs/
 │   ├── architecture.md        # 当前架构契约 + SVG 架构图（assets/architecture.svg）
+│   ├── evals.md               # KernBench 使用说明、任务格式、评分与沙箱边界
 │   ├── teaching/              # 小白 HTML 教程 + 可运行示例
 │   ├── upgrade/               # 插件化升级路线（TUI / 插件系统 / compaction / MCP 等）
 │   ├── changes/               # spec-first 变更文档归档
