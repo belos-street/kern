@@ -2,7 +2,7 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：v0.2 已实现（241 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
+> 状态：当前版本已实现（246 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
@@ -141,7 +141,7 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 {"type":"message","id":"e5f6g7h8","parentId":"a1b2c3d4","timestamp":"...","message":{"role":"assistant",...}}
 ```
 
-字段按 PI 的树形协议（`id` / `parentId`）设计，v0.1 只实现单分支追加与恢复；分支 / fork / compaction 见路线图。
+字段按 PI 的树形协议（`id` / `parentId`）设计，当前版本只实现单分支追加与恢复；分支 / fork / compaction 见路线图。
 
 **退出码约定**：`0` 正常完成；`1` 模型 / 请求错误；`2` 达到 `--max-turns` 上限安全停止（非报错）；`130` 用户按 `Ctrl+C` 优雅中断（第一次 Ctrl+C 触发 `abort()` 停掉模型流与 bash 子进程并保留已生成会话，再按一次强制退出）。
 
@@ -179,7 +179,7 @@ bun run cli -i \
 | `Esc` | 优先关闭 `/plugins` 等弹窗；无弹窗时中断当前模型流与正在跑的 bash |
 | `Tab` 或 `/thinking` | 循环切换思考显示：`auto`（生成时展开/完折叠）→ `expand`（全展开）→ `hide`（隐藏） |
 | `/plugins` / `/tools` | 弹出面板查看已加载扩展（含注册的工具）与当前可用工具 |
-| `/new` | 清空当前内存对话上下文（保留已落盘的会话 JSONL 文件） |
+| `/new` | 开启新会话：清空上下文并切换新的会话文件（旧会话文件保留） |
 | `/help` / `/exit` | 查看帮助 / 退出 TUI |
 | `Ctrl+C` | 运行中：中断当前任务；空闲时：退出 TUI |
 
@@ -243,9 +243,9 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 - **会话持久化**：JSONL 文件 + 带头部与 `id/parentId` 的 entry 树；按 active branch 重建上下文。
 - **Harness 最小集**：`AgentSession`、四个内置工具、`system-prompt`（含 `AGENTS.md`）、print / JSON 模式。
 
-v0.1 刻意简化 / 未包含（按层对照 PI）：
+当前版本刻意简化 / 未包含（按层对照 PI）：
 
-| PI | Kern v0.1 |
+| PI | Kern 当前版本 |
 | --- | --- |
 | 几十家 Provider、模型目录、OAuth、images/classifier | 单个 OpenAI-compatible 适配器 + faux |
 | system prompt 分段与工具声明写入 transcript（`sections` / `toolsAdded` / `toolsRemoved`） | `{ systemPrompt, messages, tools }` 独立字段，请求时组装 |
@@ -270,7 +270,7 @@ v0.1 刻意简化 / 未包含（按层对照 PI）：
 
 ```bash
 bun run check        # typecheck + lint + format:check + test
-bun test packages    # 241 条测试（含 TUI 组件与交互控制器测试）
+bun test packages    # 246 条测试（含 TUI 组件与交互控制器测试）
 bun run typecheck
 bun run lint
 bun run format

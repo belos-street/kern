@@ -1,6 +1,6 @@
 # 架构说明
 
-本文记录 Kern v0.2 的层间契约、关键机制与设计取舍。目标是逐个文件对照 PI（`packages/ai`、`packages/agent`、`packages/coding-agent`），便于模仿学习。
+本文记录 Kern 当前版本的层间契约、关键机制与设计取舍。目标是逐个文件对照 PI（`packages/ai`、`packages/agent`、`packages/coding-agent`），便于模仿学习。
 
 ## 1. 分层与依赖方向
 
@@ -36,7 +36,7 @@ Bun 安装后会在各包的 `node_modules/@kern/` 下放指向兄弟包的软�
 - 消息：`SystemMessage` / `UserMessage` / `AssistantMessage` / `ToolResultMessage`。
 - `AssistantMessage` 带 `api` / `provider` / `model` / `usage` / `stopReason` / `errorMessage?` / `durationMs?`，与 PI 一致，便于消息自描述。
 - `Tool.parameters` 是 JSON Schema（唯一真源），不引入 Zod 或 schema builder。
-- `Context`：`{ systemPrompt?, messages, tools? }`。这是 v0.1 的刻意简化：PI 会把 prompt 分段与工具声明写进 transcript 的 system message，本仓库先用独立字段，等做 compaction / 分支时再演进。
+- `Context`：`{ systemPrompt?, messages, tools? }`。这是早期版本的刻意简化：PI 会把 prompt 分段与工具声明写进 transcript 的 system message，本仓库先用独立字段，等做 compaction / 分支时再演进。
 
 ### 2.2 流式事件协议（`src/types.ts` + `src/event-stream.ts`）
 
@@ -72,7 +72,7 @@ done (reason: stop | length | toolUse, message)
 
 - 请求：`POST {baseUrl}/chat/completions`，`stream: true`、`stream_options: { include_usage: true }`，`messages` 由 `systemPrompt` + 上下文消息转换而来。
 - 消息转换：assistant 的 `toolCall` 块 → `tool_calls`；`toolResult` → `role: "tool"`；错误 / 中止或只有 thinking 的助手消息跳过（没有可回放内容）。
-- 流解析：逐行读 SSE `data:`，到 `[DONE]` 结束；`finish_reason` 映射 `stop` / `length` / `tool_calls` / `content_filter`；`usage` 在带 `usage` 的 chunk 上取。
+- 流解析：逐行读 SSE `data:`，到 `[DONE]` 结束；`finish_reason` 映射 `stop` / `length` / `tool_calls` / `content_filter`；`usage` 在带 `usage` 的 chunk 上取。统一 Usage 语义：`input` 为非缓存输入（OpenAI-compatible 映射为 `max(0, prompt_tokens - cacheRead)`，`cacheRead = cached_tokens ?? prompt_cache_hit_tokens ?? 0`），`cacheRead` / `cacheWrite` 单列，`totalTokens = input + output + cacheRead + cacheWrite`，避免 TUI 上下文占比与未来 compaction 阈值重复计算缓存。
 - `delta.reasoning_content` 或 `delta.reasoning` → thinking 块；`delta.content` → text 块；`delta.tool_calls` 按 `index` 累积参数。
 - 参数增量：每个 delta 尝试 `JSON.parse`，成功就更新 `partial` 里的 `arguments`；结束时仍不合法则 `arguments: {}` + `argumentsError`。
 - 有工具调用且 `finish_reason` 为 `stop` 时归一为 `toolUse`；没有 `finish_reason` 就结束的流按错误处理。
@@ -121,7 +121,7 @@ agent_end
 - `terminate` 规则：本批**所有**最终结果的 `terminate === true` 时跳过下一轮自动模型调用。
 - `length` 截断：助手消息带工具调用但 `stopReason === "length"` 时，全部工具都不执行，逐个回填「参数可能被截断，请重发」的错误结果。
 - `streamAssistantResponse` 会把 `llmMessages` 与 `tools` 做一次浅拷贝快照，避免 Provider 持有的上下文引用被后续消息追加污染。
-- 与 PI 的差异：没有 `declareToolChanges`（system message 里的工具增量声明），因为 v0.1 的 prompt / 工具不在 transcript 里。
+- 与 PI 的差异：没有 `declareToolChanges`（system message 里的工具增量声明），因为当前版本的 prompt / 工具不在 transcript 里。
 
 ### 3.3 Agent 类（`src/agent.ts`）
 
@@ -149,7 +149,7 @@ JSONL 文件结构：
 - `open(path)`：校验 header 与 entry；按文件顺序重放，`leafId` 指向最后一条。
 - 内存接口：`getBranch(leafId)`、`buildMessages()`、`setLeaf(id)`；`appendMessage(message)` 以当前叶子为父节点追加并同步落盘。
 - `SessionEntry` 目前是只有 `message` 的单成员联合；PI 的 `compaction` / `branch_summary` / `model_change` / `custom` 等后续在联合类型上扩展，读取旧文件时未知 `type` 会显式报错。
-- 写入路径用同步 `appendFileSync`：v0.1 每次只追加一条小 entry，简单且不会出现写入乱序。
+- 写入路径用同步 `appendFileSync`：当前版本每次只追加一条小 entry，简单且不会出现写入乱序。
 
 ### 4.2 工具（`src/tools/`）
 
@@ -172,6 +172,7 @@ JSONL 文件结构：
 
 - 构造时：`SessionManager`（默认新建）→ `tools`（默认 `createTools(cwd)`）→ `systemPrompt`（默认 `buildSystemPrompt`）→ 用 `sessionManager.buildMessages()` 作为 `Agent.initialState.messages`（恢复会话）。
 - 监听 `Agent` 事件：`message_end` 时把消息追加进会话，但 `stopReason` 为 `error` / `aborted` 的助手消息不落盘，避免恢复时把失败响应回放给模型。`AgentSession` 默认通过 `convertToLlm` 统一过滤不可回放消息（`error` / `aborted` 或既无文本也无 `toolCall` 的助手消息），不依赖单个 Provider 的转换兜底，保证换第二 Provider 时契约一致；若调用方传入自定义 `agentOptions.convertToLlm`，先过滤再交给自定义转换。
+- `startNewSession()`：创建同目录新的会话文件（旧文件保留；内存会话仍为内存会话）并 `agent.reset()`；TUI `/new` 使用该接口，避免新消息继续挂在旧 leaf 下导致恢复时旧对话复活。
 - 转发 `prompt` / `abort` / `waitForIdle` / `subscribe`，暴露 `agent`、`sessionManager`、`messages`、`model`；`dispose()` 中止运行并取消订阅。
 
 ### 4.5 输出模式与 CLI（`src/print-mode.ts` + `src/cli.ts`）
@@ -222,7 +223,7 @@ JSONL 文件结构：
 | 决策 | 选择 | 原因 |
 | --- | --- | --- |
 | 事件流实现 | `EventStream`（队列 + `result()`）而非裸 `AsyncGenerator` | 消费者可随时开始消费、可 `await result()`；Provider 异步生产时无需消费者先就位；与 PI 逐行对齐 |
-| prompt / tools 位置 | `Context` 独立字段 | v0.1 减少 system message 重放与增量声明复杂度；工具清单 / prompt 变化暂不持久化，等 compaction 再引入 |
+| prompt / tools 位置 | `Context` 独立字段 | 早期版本减少 system message 重放与增量声明复杂度；工具清单 / prompt 变化暂不持久化，等 compaction 再引入 |
 | 工具参数真源 | JSON Schema + 手写子集校验 | 与 Provider 协议一致；零依赖；严格校验让模型自己修正参数 |
 | 工具并发 | 预检串行、执行并发、结果消息按源顺序 | `beforeToolCall` 看到稳定的上下文；落盘顺序可重放；UI 能按完成顺序实时展示 |
 | 取消 | 全链路 `AbortSignal` | Provider fetch / 工具子进程 / Agent 循环统一取消；abort 也走正常 `error` 事件与生命周期 |
