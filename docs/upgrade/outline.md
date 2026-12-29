@@ -2,7 +2,7 @@
 
 > 定位：按「要做什么 → 对应详细文档 → 当前状态 / 缺口」汇总后续升级计划。
 > 三条铁律、扩展挂点对照与里程碑总表见 [README.md](./README.md)；每个复杂变更动工前仍按 `spec-first` 在 `docs/changes/<change-id>/` 写三层文档。
-> 最近更新：2026-12-29（当前基线：289 条测试通过）。
+> 最近更新：2026-12-29（当前基线：293 条测试通过）。
 > **协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点；明确不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider。
 
 ## 一、当前基线（已完成）
@@ -14,7 +14,7 @@
 - **P0 安全与可复现性修复**：测试子进程环境已隔离宿主 `NO_COLOR` / `FORCE_COLOR` / `TERM` / `CI` 与 `KERN_*` / `OPENAI_*` / `LOCAL_*` 变量；`AgentSession` 的 `convertToLlm` 统一过滤不可回放的 `error` / `aborted` / 空助手消息，不再依赖单个 Provider 兜底；Usage 统一为 `input = 非缓存输入`（修复缓存 token 双计）；`/new` 改为切换新会话文件，避免旧 leaf 复活。
 - **M5b compaction / 会话分支**：SessionEntry v2（message / compaction / custom / reserved / opaque unknown）；`buildMessages` 摘要重建；空闲自动压缩（75% 窗口阈值 + 固定开销守卫）与手动 `/compact`；`/fork` `/branch` `/tree`；`SessionManager.fork/list/getCustomEntries`；空闲重建 `reloadContextFromSession`；压缩互斥/可中止/120s 超时（D16）。
 - **M4a 会话实用化**：`-c` / `--continue` 恢复当前 cwd 最近有效会话（损坏文件跳过并告警、无历史新建提示、与 `--session` 互斥）；`loadContextFiles` 从 cwd 向上到根收集 `AGENTS.md`（根→cwd 顺序、多块注入）；token footer 此前已完成（D17）。
-- **测试与工程**：`bun run check`（typecheck + lint + format:check + test）289 pass / 0 fail；真实 PTY 验收流程已建立。
+- **测试与工程**：`bun run check`（typecheck + lint + format:check + test）293 pass / 0 fail；真实 PTY 验收流程已建立。
 
 ## 二、后续功能优先级（2026-12-27 定）
 
@@ -147,7 +147,7 @@
 1. **P1 学习主线（已完成）**：
    - **M5b compaction + 会话分支**：已按 [session-compaction.md](./session-compaction.md) 与 change 归档实现并测试（282 pass）。
 2. **P2 日常小项（已完成）**：
-   - M4a `--continue` 与 `AGENTS.md` 向上查找注入已实现（289 pass，D17）。
+   - M4a `--continue` 与 `AGENTS.md` 向上查找注入已实现（提交时 289 pass，D17；后续 review 补强后当前 293 pass）。
 3. **P3 冻结 / 可选（暂不排期；细分见 [p3-breakdown.md](./p3-breakdown.md)）**：
    - P3-A M4b 扩展系统（A1~A8：API/事件/命令/持久化/confirm/示例/开关/测试）。
    - P3-B M4c 工具包与 Skills（B1~B8）。

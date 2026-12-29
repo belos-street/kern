@@ -54,7 +54,7 @@
 
 | 里程碑 | 优先级 / 状态 | 主题 | 交付物 | 验收标准 |
 | --- | --- | --- | --- | --- |
-| M4a | **已完成（D17）** | 会话实用化 | `--continue` 继续最近会话；上下文文件向上找 `AGENTS.md`；token 用量 footer | 关掉终端后 `--continue` 能接着聊，JSONL 连续无重复 user 消息；多级 `AGENTS.md` 根→cwd 注入 |
+| M4a | **已完成（D17；review 补强）** | 会话实用化 | `--continue` 继续最近会话；上下文文件向上找 `AGENTS.md`；token 用量 footer | 关掉终端后 `--continue` 能接着聊，JSONL 连续无重复 user 消息；多级 `AGENTS.md` 根→cwd 注入 |
 | M4b | P3 冻结（最小 `ExtensionRunner` 已完成） | 插件系统 | 完整 `ExtensionRunner` + 3 个内置扩展示例（审批、`.env` 保护、Git 快照） | 不开启插件时 `agent` 行为不变；删掉一个插件包程序照常运行 |
 | M4c | P3 冻结 | 工具扩展 + Skills | 新包 `@kern/tools`（grep/glob/ls）+ skills 发现与 `/skill:name` | 只用 `read` 就能按技能描述加载 `SKILL.md` 并完成任务 |
 | M5a | **已完成** | TUI / REPL | `@kern/tui`（React Ink）+ `interactive` 模式 + 启动选择器 | 流式打字不闪屏、工具调用有折叠摘要、Esc 能中断、运行中输入能 steer |

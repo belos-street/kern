@@ -56,3 +56,4 @@
 - `SessionManager.list` 只校验 header，文件尾部损坏要由 `open` 的 try/catch 兜底跳过；stderr 告警文案统一为 `Warning: 跳过损坏的会话文件 ...`。
 - 无历史会话的提示会出现在 stderr；测试应只断言包含关键中文串，不锁死整行。
 - 向上查找可能读到测试临时目录之外的 `AGENTS.md`（本机祖先目录）；单元测试使用独立 mkdtemp 目录即可，测试断言只检查自己创建的文件路径存在。
+- **信任与体量风险（v1 刻意简化）**：查找会一直走到文件系统根，可能读取 `$HOME/AGENTS.md` 或 `/AGENTS.md`；注入内容不转义（含 `</project_instructions>` 会被原样渲染）且无 token/大小上限。应只在本机可信目录使用；后续可加 git root 边界、大小截断或 XML 转义。

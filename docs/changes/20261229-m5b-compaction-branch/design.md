@@ -59,9 +59,9 @@ export type SessionEntry =
 
 - `COMPACTION_SUMMARY_PREFIX = '前情摘要：\n'`。
 - `createCompactionSummaryMessage(summary, timestamp)`。
-- `estimateTextTokens(text)` / `estimateMessageTokens(message)` / `estimateMessagesTokens(messages)`：字符数 / 3.5 向上取整（粗略估算）。
-- `renderTranscriptForSummary(messages, maxChars)`：把消息渲染成带角色标记的纯文本；跳过 thinking、error/aborted 与空 assistant；工具输出每条截断 2000 字符；从最新消息往前累积到 `maxChars` 上限，更早消息用 `[更早内容已省略]` 占位。
-- `computeSummaryInputBudget(contextWindow)`：`Math.max(2000, Math.min(24_000, Math.floor(contextWindow * 0.25)))`（contextWindow <= 0 时 24,000）。
+- `estimateTextTokens(text)` / `estimateMessageTokens(message)` / `estimateMessagesTokens(messages)`：CJK 每字符约 1 token，其它字符约 3.5 字符/token 向上取整（粗略估算）。
+- `renderTranscriptForSummary(messages, maxChars)`：把消息渲染成带角色标记的纯文本；跳过 thinking、error/aborted 与空 assistant；工具输出每条截断 2000 字符（按码点避免切断 surrogate）；从最新消息往前累积到 `maxChars` 上限，更早消息用 `[更早内容已省略]` 占位。
+- `computeSummaryInputBudget(contextWindow)`：`Math.max(2000, Math.min(24_000, Math.floor(contextWindow * 0.25 * 3.5)))`（contextWindow <= 0 时 24,000）。
 - `SUMMARIZE_SYSTEM_PROMPT`：要求输出用户目标、已做改动（文件路径）、工具关键结果、未完成事项、下一步计划；`SUMMARY_MAX_TOKENS = 2048`。
 
 ### 4. `AgentSession`（`packages/cli/src/agent-session.ts`）
@@ -69,11 +69,11 @@ export type SessionEntry =
 - 保存 `private readonly streamFn`。
 - `compact(options?: { signal?: AbortSignal }): Promise<CompactionResult>`：
   1. 运行中抛错；取 active branch，按以下规则选边界：
-     - 上一次 compaction 之后的 `message` entry 从后往前估算 token，保留预算 `min(8000, max(0, contextWindow) * 0.25)`（为 0 时用 8000）；
+     - 上一次 compaction 之后的 `message` entry 从后往前估算 token，保留预算 `contextWindow > 0 ? Math.min(8000, Math.max(500, Math.floor(contextWindow * 0.25))) : 8000`；
      - 预算内最早的保留消息若不是安全边界（`toolResult`），向前回退到最近的 `user` / `assistant` 消息，但不得跨过上一次 compaction；
      - 若保留区从该分支第一条有效内容开始（没有更早内容可压缩），改选 `firstKeptEntryId: null`（全部压缩）；若上一次 compaction 之后没有任何消息则抛「无可压缩内容」。
   2. 用 `buildMessages()` 得到有效消息，切出边界之前的消息（`firstKeptEntryId` 对应消息之前；`null` 则全部）作为 `toSummarize`；若为空抛错。
-  3. 渲染 transcript，调用 `streamFn(model, { systemPrompt: SUMMARIZE_SYSTEM_PROMPT, messages: [summaryUserMessage] }, { signal, maxTokens: 2048 })`，等待 `stream.result()`；`stopReason` 为 error/aborted 或内容为空则抛错。
+  3. 渲染 transcript，调用 `streamFn(model, { systemPrompt: SUMMARIZE_SYSTEM_PROMPT, messages: [summaryUserMessage] }, { signal, maxTokens: 2048, reasoningEffort: 'off' })`，等待 `stream.result()`（竞速 abort / 默认 120s 超时）；`stopReason` 为 error/aborted/`length` 或内容为空则抛错。
   4. 成功后才 `sessionManager.appendCompaction(...)` 并 `reloadContextFromSession()`；返回 `{ summary, firstKeptEntryId, tokensBefore }`。任何失败都不改变会话文件与内存状态。
 - 自动压缩：`prompt()` 开始且空闲时，若 `contextWindow > 0` 且 active branch 中「最后一次 compaction 之后」的最后一条有效 assistant 消息 `usage.input + cacheRead + cacheWrite > contextWindow * 0.75`，调用一次 `compact()`；失败记录 `lastCompactionError` 并继续正常 prompt。
 - `reloadContextFromSession()`：运行中抛错；否则 `agent.state.messages = sessionManager.buildMessages()`。
@@ -84,7 +84,7 @@ export type SessionEntry =
 ### 5. TUI 命令（`packages/cli/src/interactive/controller.ts`）
 
 - `submit` 内 `await this.runCommand(text)`；`runCommand` 改为 `async`。
-- `/compact`：空闲时 `await session.compact()`，成功显示「上下文已压缩」overlay（保留起点、压缩前估算 token、摘要前 120 字）；失败显示「无法压缩」。
+- `/compact`：空闲时 `await session.compact()`，成功显示「上下文已压缩」overlay（保留起点、压缩前估算 token、摘要前 160 字）；失败显示「无法压缩」。
 - `/fork`：空闲时 `session.forkSession()`，显示新会话文件路径（或内存会话）；保留当前渲染历史。
 - `/branch <entryId>`：空闲时 `session.branchTo(entryId)`；成功后清空渲染 entries 并提示上下文已从该节点重建（8 位 hex 来自 `/tree`）。
 - `/tree`：只读展示 `getAllEntries()`，每条显示 `●/○ 标记（是否在当前 active branch）+ 8 位 id + 类型摘要`（message 角色/截断文本、compaction 摘要、custom 类型、unknown 原始类型）；overlay 自动滚动。
@@ -124,7 +124,8 @@ export type SessionEntry =
 
 - **并发与中止**：`compact()` 入口快照 `sessionManager` / `leafId`，用 `compacting` 互斥标记让 `prompt` / `compact` / `branchTo` / `forkSession` / `startNewSession` 在压缩期间显式拒绝；`await` 后重校验 session、leaf 与 `isStreaming` 再写入。`compact()` 支持 `signal`、默认 120s 超时，`AgentSession.abort()` 会中止摘要请求。
 - **失败零副作用**：`stopReason: 'length'` 摘要判失败；`waitForSummaryResponse` 竞速 result / abort / timeout；`appendEntry` 改为先写盘成功再更新内存；`branchTo` 先算 `buildMessages(entryId)` 再 `setLeaf`。
-- **正确性细节**：待摘要消息改用 `buildMessages(boundaryEntry.parentId)`（去掉对象引用 indexOf）；`shouldAutoCompact` 在固定开销（`used - 消息估算`）本身超过 75% 阈值时跳过，避免每轮重复压缩；v1 会话文件追加 v2 专用 entry 前将 header 升级为 `version: 2`；`parseEntry` 校验 message 对象与 assistant/toolResult content 数组；`appendCompaction` 校验 `tokensBefore` 为非负有限数。
+- **正确性细节（含第二轮 review 补强）**：待摘要消息改用 `buildMessages(boundaryEntry.parentId)`（去掉对象引用 indexOf）；`shouldAutoCompact` 在固定开销（`used - 消息估算`）本身超过 75% 阈值时跳过，避免每轮重复压缩；边界若为 assistant 必须校验其所有 `toolCall` 在保留区内有匹配 `toolResult`，否则报错；摘要请求显式 `reasoningEffort: 'off'`（CLI 包装仅在调用方未指定时才注入全局思考档位）；自动压缩失败由 controller 以「自动压缩失败」overlay 展示；v1 会话文件追加 v2 专用 entry 前将 header 升级为 `version: 2`；`parseEntry` 校验 message 对象与 assistant/toolResult content 数组；`appendCompaction` 校验 `tokensBefore` 为非负有限数；`SessionManager.list` 只读 header 首行，不 `readFileSync` 整份长会话。
+- **OpenCode 会话头生命周期**：CLI 使用可变 provider headers 容器，每次请求前根据当前 `session.sessionManager.header.id` 刷新 `x-opencode-session`，`/new` `/fork` 后自动切到新会话 id；`--list-models` 复用同一 header 构造（User-Agent + OpenCode 会话头）。
 - **UI 与估算**：TUI 压缩期间显示 `正在压缩上下文…` 并阻止并发提交，Esc 取消；`/tree` 等命令异常统一转 overlay；token 估算区分 CJK（约 1 token/字）与其它字符（3.5 字符/token）；摘要预算按 token 窗口 × 25% × 3.5 换算字符；transcript 按码点截断且不误加省略前缀。
 
 ## 风险与已知坑

@@ -77,7 +77,7 @@ export type SessionEntry =
 模型消息里 `assistant(toolCall)` 必须紧跟它的 `toolResult`，不能出现孤儿 tool result。因此：
 
 - `firstKeptEntryId` 只能是**安全边界**：一个 `user` 消息，或一个不带 pending toolResult 的 `assistant` 消息；实际就是「按完整 turn（assistant + 它的全部 toolResult）为单位切」，**不能指向 `toolResult`，也不能把 `assistant(toolCall)` 吃掉却保留其 `toolResult`**。
-- `firstKeptEntryId` 必须存在于当前分支且是 compaction entry 的祖先；不合法时**显式报错或降级为不压缩**，禁止静默拼出坏上下文。
+- `firstKeptEntryId` 必须存在于当前分支且是 compaction entry 的祖先；不合法时**显式报错或降级为不压缩**，禁止静默拼出坏上下文。若边界指向 `assistant`，其所有 `toolCall` 必须在保留区内有匹配的 `toolResult`，否则报错（`assistant toolCall ... has no matching toolResult`）。
 - 允许「全部压缩」时用 `firstKeptEntryId: null` 表示不保留原始消息，只保留摘要 + compaction 之后的新消息。
 
 ### 3.2 多次 compaction 不变量（阻塞级）
@@ -108,7 +108,7 @@ export type SessionEntry =
 `models.complete(model, { systemPrompt, messages: 原始区间消息 })` 直接把原始 `Message[]` 发出去有隐患：区间可能从工具周期中间开始、工具输出巨大、包含 thinking / error / aborted 等不可回放内容。改为：
 
 - 输入用「把有效消息渲染成纯文本 transcript」的方式：角色、文本、工具调用与工具结果序列化成可读文本；每条 tool 输出截断（建议 2,000 字符）、总输入预算封顶（建议取模型窗口的 25% 或固定 24,000 字符，二者取小）。
-- 摘要请求**不传 tools**，不写会话文件，不进入 TUI 统计 / 上下文统计，携带 `AbortSignal`。
+- 摘要请求**不传 tools**、显式 `reasoningEffort: 'off'`（避免全局 --reasoning-effort 把 2048 token 预算耗在思考上）、不写会话文件、不进入 TUI 统计 / 上下文统计，携带 `AbortSignal`；默认 120s 超时，`stopReason: length` 视为失败；自动压缩失败由 TUI 以「自动压缩失败」overlay 提示。
 - 默认沿用当前连接与当前模型（v1 不做摘要模型配置）；设置 `maxTokens` 上限（建议 1,024~2,048），避免摘要本身超长。
 - 摘要 prompt 明确要求：用户目标、已做改动（文件路径）、工具执行关键结果、未完成事项、下一步计划。
 - 生成 `CompactionEntry` 后通过 `SessionManager` 落盘到当前叶子之后，再调用 `reloadContextFromSession()`。

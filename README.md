@@ -2,7 +2,7 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：当前版本已实现（289 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、上下文压缩与会话分支（`/compact` `/fork` `/branch` `/tree`）、`--continue` 会话续跑与向上查找 `AGENTS.md`、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
+> 状态：当前版本已实现（293 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、上下文压缩与会话分支（`/compact` `/fork` `/branch` `/tree`）、`--continue` 会话续跑与向上查找 `AGENTS.md`、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
@@ -86,6 +86,21 @@ bun run cli \
 ```
 
 > 环境变量优先级：shell 环境变量 > `.env.local` > `.env`。模型优先级：`--model` > `KERN_MODEL` > `DEFAULT_MODEL` > `gpt-4o-mini`。也可用 `LOCAL_BASE_URL` / `LOCAL_MODEL` 配合教学示例脚本 `docs/teaching/examples/03-real-tool-agent.ts --local` 快速切换。
+
+### 方式 D：OpenCode Go / 兼容网关（可设为项目默认）
+
+在 `.env` 配置 OpenCode Console API key（`oc_sk_...`）和 Go 端点即可让 Kern 默认走 OpenCode Go：
+
+```dotenv
+OPENCODE_API_KEY=oc_sk_...
+KERN_BASE_URL=https://opencode.ai/inference/go/openai/v1
+KERN_MODEL=deepseek-v4.1-flash
+```
+
+- API key 优先级：`--api-key` > `KERN_API_KEY` > `OPENCODE_API_KEY` > `OPENAI_API_KEY`；`--local` 只读 `KERN_API_KEY` 与 `LOCAL_*`，不会误用云端 key。
+- CLI 自动发送 `User-Agent: kern/<version>`，对 `opencode.ai` 端点附加稳定的 `x-opencode-session`（取当前会话 header id，`/new` `/fork` 后自动切换到新会话）；`--list-models` 也复用同一 header 构造。
+- Go 端点可通过 OpenAI Chat Completions 兼容入口调用 Go 目录里的文本模型（Console 负责协议翻译）；任何 OpenAI-compatible 网关同理。
+- 测试/隔离运行时可用 `KERN_DISABLE_ENV_FILES=1` 跳过 `.env` / `.env.local` 自动加载。
 
 ### 方式 C：注册全局 `kern` 命令（推荐日常使用）
 
@@ -259,7 +274,7 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 | system prompt 分段与工具声明写入 transcript（`sections` / `toolsAdded` / `toolsRemoved`） | `{ systemPrompt, messages, tools }` 独立字段，请求时组装 |
 | `pi-tui`、交互模式 | 基于 React Ink 的极简 TUI（思考折叠、工具卡片、双行状态栏、steer、Esc 中断、斜杠命令） |
 | extensions / skills / prompt templates / themes / packages | 最小扩展运行时（`registerTool` / `onBeforeToolCall` / `setStatus`）；skills/themes/packages 未含 |
-| compaction / branch_summary / context_edit / fork / RPC | 已实现空闲 compaction + `/compact`（JSONL v2）、`/fork` `/branch` `/tree`；`model_change` / `branch_summary` / `label` 仅 reserved，`--continue` 与飞行中压缩未做 |
+| compaction / branch_summary / context_edit / fork / RPC | 已实现空闲 compaction + `/compact`（JSONL v2）、`/fork` `/branch` `/tree`、`--continue`；`model_change` / `branch_summary` / `label` 仅 reserved，飞行中压缩未做 |
 | pi-schema（完整 JSON Schema 校验与类型转换） | 手写 JSON Schema 子集校验，严格类型不做转换 |
 | thinking level / max tokens 等模型能力矩阵 | 仅透传 `maxTokens` / `temperature` |
 
@@ -278,7 +293,7 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 
 ```bash
 bun run check        # typecheck + lint + format:check + test
-bun test packages    # 289 条测试（含 TUI 组件、交互控制器、compaction/分支与 --continue/AGENTS.md 测试）
+bun test packages    # 293 条测试（含 TUI 组件、交互控制器、compaction/分支与 --continue/AGENTS.md 测试）
 bun run typecheck
 bun run lint
 bun run format
@@ -312,7 +327,7 @@ kern/
 
 完整插件化方案、优先级与包拆分原则见 [docs/upgrade/README.md](docs/upgrade/README.md)；按功能、状态与对应文档整理的总大纲见 [docs/upgrade/outline.md](docs/upgrade/outline.md)。概要：
 
-- **M4**：`--continue` 会话恢复、插件系统 `ExtensionRunner`（宿主在 `cli`，内核 0 改动）+ 审批 / `.env` 保护扩展、`@kern/tools` 可选工具包与 Skills 渐进加载
+- **M4**：M4a 已完成（`--continue`、`AGENTS.md` 向上查找）；M4b 插件系统完整化与 M4c `@kern/tools` / Skills 属 P3 冻结可选（`ExtensionRunner` 最小版已存在）
 - ~~**M5a（已实现）**~~：新包 `@kern/tui` 基于 React Ink 的交互 TUI（依赖隔离、思考折叠、双行状态栏）+ 最小 `ExtensionRunner`（已用 dogfooding 方式完成，见 `docs/upgrade/tui.md` 第八节复盘）
 - ~~**M5b（已完成）**~~：compaction 上下文压缩（`/compact` + 自动阈值）与会话树分支（`/fork` `/branch` `/tree`）
 - ~~**M4a（已完成）**~~：`--continue` 恢复当前目录最近会话、`AGENTS.md` 向上查找注入（token footer 已在此前完成）
