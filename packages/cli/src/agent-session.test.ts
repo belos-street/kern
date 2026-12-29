@@ -142,6 +142,42 @@ describe('AgentSession', () => {
     abortSession.dispose()
   })
 
+  test('startNewSession clears context and switches to a new session file', async () => {
+    const dir = makeTempDir()
+    const cwd = join(dir, 'project')
+    const sessionDir = join(dir, 'sessions')
+    const session = new AgentSession({
+      cwd,
+      model,
+      tools: [],
+      sessionManager: SessionManager.create(cwd, { dir: sessionDir }),
+      streamFn: createProvider([
+        { content: [{ type: 'text', text: 'first' }] },
+        { content: [{ type: 'text', text: 'second' }] }
+      ])
+    })
+
+    await session.prompt('hello')
+    const oldFile = session.sessionManager.getSessionFile()!
+    const oldContent = readFileSync(oldFile, 'utf8')
+
+    session.startNewSession()
+    const newFile = session.sessionManager.getSessionFile()!
+    expect(newFile).not.toBe(oldFile)
+    expect(session.messages).toEqual([])
+    expect(session.sessionManager.buildMessages()).toEqual([])
+
+    await session.prompt('again')
+    expect(session.sessionManager.buildMessages().map((message) => message.role)).toEqual([
+      'user',
+      'assistant'
+    ])
+    expect(readFileSync(oldFile, 'utf8')).toBe(oldContent)
+    expect(readFileSync(newFile, 'utf8')).toContain('second')
+    expect(SessionManager.open(oldFile).buildMessages()).toHaveLength(2)
+    session.dispose()
+  })
+
   test('builds a default system prompt that mentions cwd and built-in tools', async () => {
     const dir = makeTempDir()
     const cwd = join(dir, 'project')

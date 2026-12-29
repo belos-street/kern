@@ -60,7 +60,7 @@ export interface AgentSessionOptions {
 
 export class AgentSession {
   readonly agent: Agent
-  readonly sessionManager: SessionManager
+  sessionManager: SessionManager
   readonly cwd: string
   private unsubscribe: () => void
 
@@ -116,6 +116,17 @@ export class AgentSession {
 
   abort(): void {
     this.agent.abort()
+  }
+
+  /** 开启新会话：清空内存上下文并切换到新的会话文件（旧会话文件保留）。 */
+  startNewSession(): void {
+    if (this.agent.state.isStreaming) {
+      throw new Error(
+        'Agent is already processing. Wait for completion before starting a new session.'
+      )
+    }
+    this.sessionManager = this.sessionManager.createNewSession()
+    this.agent.reset()
   }
 
   waitForIdle(): Promise<void> {

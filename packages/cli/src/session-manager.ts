@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { AgentMessage } from '@kern/agent'
 
 export const SESSION_VERSION = 1
@@ -97,7 +97,11 @@ export class SessionManager {
   private entryById = new Map<string, SessionEntry>()
   private leafId: string | null = null
 
-  private constructor(header: SessionHeader, sessionFile: string | null) {
+  private constructor(
+    header: SessionHeader,
+    sessionFile: string | null,
+    private readonly sessionsRoot: string | null = null
+  ) {
     this.header = header
     this.sessionFile = sessionFile
   }
@@ -113,14 +117,11 @@ export class SessionManager {
       timestamp: now.toISOString(),
       cwd
     }
-    const file = join(
-      resolveSessionsDir(options.dir),
-      encodeCwd(cwd),
-      `${fileTimestamp(now)}_${id}.jsonl`
-    )
+    const sessionsRoot = resolveSessionsDir(options.dir)
+    const file = join(sessionsRoot, encodeCwd(cwd), `${fileTimestamp(now)}_${id}.jsonl`)
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, `${JSON.stringify(header)}\n`, 'utf8')
-    return new SessionManager(header, file)
+    return new SessionManager(header, file, sessionsRoot)
   }
 
   /** 打开已有 JSONL 会话，恢复 entry 树并把叶子定位到最后一条。 */
@@ -131,7 +132,10 @@ export class SessionManager {
       .filter((line) => line.trim() !== '')
     if (lines.length === 0) throw new Error(`Session file is empty: ${path}`)
     const header = parseHeader(lines[0]!)
-    const manager = new SessionManager(header, path)
+    const parentDir = dirname(path)
+    const sessionsRoot =
+      basename(parentDir) === encodeCwd(header.cwd) ? dirname(parentDir) : resolveSessionsDir()
+    const manager = new SessionManager(header, path, sessionsRoot)
     for (const line of lines.slice(1)) {
       manager.applyEntry(parseEntry(line))
     }
@@ -147,7 +151,15 @@ export class SessionManager {
       timestamp: new Date().toISOString(),
       cwd
     }
-    return new SessionManager(header, null)
+    return new SessionManager(header, null, null)
+  }
+
+  /** 新建同目录下的下一个会话文件（旧文件保留；内存会话仍返回内存会话）。 */
+  createNewSession(): SessionManager {
+    if (this.sessionFile === null || this.sessionsRoot === null) {
+      return SessionManager.inMemory(this.header.cwd)
+    }
+    return SessionManager.create(this.header.cwd, { dir: this.sessionsRoot })
   }
 
   getSessionFile(): string | null {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { AgentMessage } from '@kern/agent'
 import { SessionManager } from './session-manager.ts'
 
@@ -71,6 +71,25 @@ describe('SessionManager', () => {
     expect(lines[1]).toMatchObject({ type: 'message', id: firstId, parentId: null })
     expect(lines[2]).toMatchObject({ type: 'message', id: secondId, parentId: firstId })
     expect(manager.getBranch().map((entry) => entry.id)).toEqual([firstId, secondId])
+  })
+
+  test('createNewSession creates a sibling session file while preserving the old one', () => {
+    const dir = makeTempDir()
+    const cwd = '/tmp/project'
+    const manager = SessionManager.create(cwd, { dir, id: 'first-session' })
+    manager.appendMessage(userMessage('hello'))
+    const oldFile = manager.getSessionFile()!
+
+    const next = manager.createNewSession()
+    const newFile = next.getSessionFile()!
+    expect(newFile).not.toBe(oldFile)
+    expect(dirname(newFile)).toBe(dirname(oldFile))
+    expect(next.buildMessages()).toEqual([])
+    expect(readFileSync(oldFile, 'utf8')).toContain('hello')
+    expect(readFileSync(newFile, 'utf8').trim().split('\n')).toHaveLength(1)
+
+    const inMemoryNext = SessionManager.inMemory(cwd).createNewSession()
+    expect(inMemoryNext.getSessionFile()).toBeNull()
   })
 
   test('reopens a persisted session and restores the active branch', () => {
