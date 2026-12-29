@@ -3,7 +3,7 @@
  * 对齐 PI 的 AgentSession 最小切片：监听 message_end 落盘，恢复时把历史回灌给 Agent。
  */
 
-import type { Model } from '@kern/ai'
+import type { AssistantMessage, Message, Model } from '@kern/ai'
 import {
   Agent,
   type AgentEvent,
@@ -15,6 +15,28 @@ import {
 import { SessionManager } from './session-manager.ts'
 import { buildSystemPrompt, loadContextFiles } from './system-prompt.ts'
 import { createTools } from './tools/index.ts'
+
+function isReplayableAssistant(message: AssistantMessage): boolean {
+  if (message.stopReason === 'error' || message.stopReason === 'aborted') return false
+  return message.content.some(
+    (block) => block.type === 'toolCall' || (block.type === 'text' && block.text !== '')
+  )
+}
+
+/** 过滤掉不可回放给模型的助手消息（error / aborted / 无文本且无工具调用）。 */
+export function filterReplayableMessages(messages: AgentMessage[]): Message[] {
+  const result: Message[] = []
+  for (const message of messages) {
+    if (message.role === 'assistant') {
+      if (isReplayableAssistant(message)) result.push(message)
+      continue
+    }
+    if (message.role === 'system' || message.role === 'user' || message.role === 'toolResult') {
+      result.push(message)
+    }
+  }
+  return result
+}
 
 export interface AgentSessionOptions {
   cwd: string
@@ -54,6 +76,11 @@ export class AgentSession {
         contextFiles: loadContextFiles(options.cwd)
       })
 
+    const { convertToLlm: customConvertToLlm, ...agentOptions } = options.agentOptions ?? {}
+    const convertToLlm = (messages: AgentMessage[]): Message[] | Promise<Message[]> => {
+      const replayable = filterReplayableMessages(messages)
+      return customConvertToLlm ? customConvertToLlm(replayable) : replayable
+    }
     this.agent = new Agent({
       initialState: {
         systemPrompt,
@@ -62,7 +89,8 @@ export class AgentSession {
         messages: this.sessionManager.buildMessages()
       },
       streamFn: options.streamFn,
-      ...options.agentOptions
+      ...agentOptions,
+      convertToLlm
     })
 
     this.unsubscribe = this.agent.subscribe((event) => {

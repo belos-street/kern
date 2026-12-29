@@ -171,7 +171,7 @@ JSONL 文件结构：
 ### 4.4 AgentSession（`src/agent-session.ts`）
 
 - 构造时：`SessionManager`（默认新建）→ `tools`（默认 `createTools(cwd)`）→ `systemPrompt`（默认 `buildSystemPrompt`）→ 用 `sessionManager.buildMessages()` 作为 `Agent.initialState.messages`（恢复会话）。
-- 监听 `Agent` 事件：`message_end` 时把消息追加进会话，但 `stopReason` 为 `error` / `aborted` 的助手消息不落盘，避免恢复时把失败响应回放给模型。
+- 监听 `Agent` 事件：`message_end` 时把消息追加进会话，但 `stopReason` 为 `error` / `aborted` 的助手消息不落盘，避免恢复时把失败响应回放给模型。`AgentSession` 默认通过 `convertToLlm` 统一过滤不可回放消息（`error` / `aborted` 或既无文本也无 `toolCall` 的助手消息），不依赖单个 Provider 的转换兜底，保证换第二 Provider 时契约一致；若调用方传入自定义 `agentOptions.convertToLlm`，先过滤再交给自定义转换。
 - 转发 `prompt` / `abort` / `waitForIdle` / `subscribe`，暴露 `agent`、`sessionManager`、`messages`、`model`；`dispose()` 中止运行并取消订阅。
 
 ### 4.5 输出模式与 CLI（`src/print-mode.ts` + `src/cli.ts`）
@@ -228,7 +228,7 @@ JSONL 文件结构：
 | 取消 | 全链路 `AbortSignal` | Provider fetch / 工具子进程 / Agent 循环统一取消；abort 也走正常 `error` 事件与生命周期 |
 | 会话格式 | JSONL + `id/parentId` | 与 PI session v3 兼容的最小字段集；后续树形分支 / fork 不需要迁移格式 |
 | 持久化时机 | AgentSession 监听 `message_end` 同步追加 | 消息是唯一事实来源；流式中间态不落盘；恢复时直接回灌消息 |
-| 错误响应持久化 | 不落盘 error/aborted 助手消息 | 恢复会话时避免把失败 / 半截响应重新发给模型 |
+| 错误响应持久化 | 不落盘 error/aborted 助手消息；`convertToLlm` 统一过滤不可回放助手消息 | 恢复会话与后续请求都不会把失败 / 半截响应重新发给模型，Provider 无需各自兜底 |
 | 依赖 | 零运行时依赖 | 极简学习项目，HTTP / SSE / JSON Schema 校验均手写，方便对照 PI 的复杂度从哪里来 |
 
 ## 6. PI 源码对照表

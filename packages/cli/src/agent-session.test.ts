@@ -83,28 +83,50 @@ describe('AgentSession', () => {
     resumed.dispose()
   })
 
-  test('does not persist error or aborted assistant messages', async () => {
+  test('does not persist or replay error or aborted assistant messages', async () => {
     const dir = makeTempDir()
     const cwd = join(dir, 'project')
     const sessionManager = SessionManager.create(cwd, { dir: join(dir, 'sessions') })
+    const requests: Context[] = []
     const session = new AgentSession({
       cwd,
       model,
       tools: [],
       sessionManager,
-      streamFn: createProvider([{ stopReason: 'error', errorMessage: 'boom' }])
+      streamFn: createProvider(
+        [
+          {
+            content: [{ type: 'text', text: 'partial' }],
+            stopReason: 'error',
+            errorMessage: 'boom'
+          },
+          { content: [{ type: 'text', text: 'recovered' }] }
+        ],
+        requests
+      )
     })
 
     await session.prompt('hi')
     expect(session.messages.map((message) => message.role)).toEqual(['user', 'assistant'])
     expect(sessionManager.buildMessages().map((message) => message.role)).toEqual(['user'])
 
+    await session.prompt('retry')
+    expect(requests).toHaveLength(2)
+    expect(requests[1]?.messages.map((message) => message.role)).toEqual(['user', 'user'])
+
+    const abortRequests: Context[] = []
     const abortSession = new AgentSession({
       cwd,
       model,
       tools: [],
       sessionManager: SessionManager.inMemory(cwd),
-      streamFn: createProvider([{ content: [{ type: 'text', text: 'slow' }], delayMs: 500 }])
+      streamFn: createProvider(
+        [
+          { content: [{ type: 'text', text: 'slow' }], delayMs: 500 },
+          { content: [{ type: 'text', text: 'after abort' }] }
+        ],
+        abortRequests
+      )
     })
     const run = abortSession.prompt('slow')
     await Bun.sleep(5)
@@ -114,6 +136,8 @@ describe('AgentSession', () => {
     expect(abortSession.sessionManager.buildMessages().map((message) => message.role)).toEqual([
       'user'
     ])
+    await abortSession.prompt('again')
+    expect(abortRequests[1]?.messages.map((message) => message.role)).toEqual(['user', 'user'])
     session.dispose()
     abortSession.dispose()
   })
