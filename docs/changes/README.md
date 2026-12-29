@@ -25,3 +25,4 @@ docs/changes/<YYYYMMDD-kebab主题>/
 - `20261227-cli-startup-model-options/`：启动时 `--local` 模型切换、`--reasoning-effort` / `KERN_REASONING_EFFORT` 思考强度透传与 TUI 状态栏思考档位展示。
 - `20261227-tui-startup-picker/`：`kern -tui --choose` 启动时 Ink Radio 选择页（模型 + 思考档位），确认后进入 TUI、取消不建会话。
 - `20261229-m5b-compaction-branch/`：M5b 上下文压缩（compaction）与会话分支：SessionEntry v2（compaction/custom/opaque unknown）、`buildMessages` 摘要重建、自动/手动压缩、`/compact` `/fork` `/branch` `/tree`、`SessionManager.fork/list`。
+- `20261229-m4a-continue-agents-context/`：M4a 会话实用化：`-c` / `--continue` 恢复当前目录最近会话（损坏跳过/互斥/无历史新建提示）、`AGENTS.md` 从 cwd 向上到根收集并按根→cwd 注入 system prompt。

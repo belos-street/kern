@@ -100,3 +100,9 @@
 - **结论**：`SESSION_VERSION` 升到 2，新增 `compaction` / `custom` 生产 entry 与 reserved 类型，未知 type 保留为 opaque entry；`buildMessages` 在最后一个 compaction 后注入「前情摘要」user 消息并拼接安全保留区与后续消息。压缩只在 Agent 空闲时触发（`prompt()` 开头自动一次或手动 `/compact`），摘要请求用 `renderTranscriptForSummary` 渲染纯文本（工具输出 2k 字符、总预算窗口 25% 与 24k 字符取小）、不带 tools、`maxTokens: 2048`、失败不写任何状态；保留边界必须在 `user` / `assistant` 消息上且不早于上次 compaction。`/fork` 复制 active branch 全部 entry 到新文件，`/branch` 只在内存切换 leaf，`/tree` 展示 8 位 id。`--continue`、ExtensionAPI 接线与 leaf 持久化留待 P2/P3。
 - **理由**：空闲替换避免飞行中热替换状态竞态；复用 `Agent.state.messages` setter 与 `streamFn` 保持 `@kern/agent` / `@kern/ai` 零改动；纯文本摘要输入规避孤儿 `toolResult` 与巨型工具输出超窗；全 entry fork 保证 compaction 引用与插件数据不断链。
 - **日期**：2026-12-29
+
+## D17 · M4a：`--continue` 复用 `SessionManager.list`；`AGENTS.md` 根→cwd 多块注入
+
+- **结论**：新增 `-c` / `--continue` 恢复当前 cwd 最近一次有效会话（mtime 降序、header.cwd 匹配；损坏文件跳过并在 stderr 输出 `Warning: 跳过损坏的会话文件 ...`；无历史时提示并新建；与 `--session` 互斥退出 1；`--cwd` 显式指定时按该目录查找）。`loadContextFiles(cwd)` 从 cwd 逐级向上到文件系统根收集非空 `AGENTS.md`，按「根目录 → … → cwd」顺序返回并由 `buildSystemPrompt` 渲染多个 `<project_instructions>` 块；v1 不做合并覆盖规则与 token 预算截断。本次 M4a 的两个实现切片由 Kern + OpenCode Go 的 DeepSeek V4.1 Flash 在强模型写好测试契约后实现（Slice A 29s/5,989 token；Slice B 因网络断流在主会话复核后确认测试与实现均通过），主会话完成 review 与文档同步。
+- **理由**：`SessionManager.list` 在 M5b 已就绪，CLI 层直接复用避免改会话格式；向上注入在 monorepo 子目录下保留仓库根规则，根→子顺序符合「通用规则在前、具体规则在后」；无历史/损坏文件显式提示避免用户误以为续上了旧上下文。
+- **日期**：2026-12-29

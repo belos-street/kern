@@ -2,7 +2,7 @@
 
 > 定位：本文是 `docs/upgrade/` 的总索引，回答「后续能加什么、按什么顺序加、怎么加才不把 `ai` / `agent` 内核搞脏」。
 > 按功能清单、对应文档、当前状态与缺口整理的总大纲见 [outline.md](./outline.md)。
-> **当前优先级（2026-12-29）**：**P1 M5b compaction / 会话分支已完成**；下一步为 P2 M4a（`--continue` + `AGENTS.md` 向上查找注入）；其余 M4b 扩展完善 / M4c 工具与 Skills / M6 MCP / M7 RPC / TUI 打磨**冻结为可选**，详见大纲第二节。**协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点，明确不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider。当前已完成：M5a 核心 TUI、M5b compaction/分支、最小 `ExtensionRunner`、启动时模型/思考档位配置、P0 安全与测试隔离修复。
+> **当前优先级（2026-12-29）**：**P1 M5b 与 P2 M4a（`--continue` + `AGENTS.md` 向上查找注入）均已完成**；其余 M4b 扩展完善 / M4c 工具与 Skills / M6 MCP / M7 RPC / TUI 打磨**冻结为可选**，详见大纲第二节。**协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点，明确不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider。当前已完成：M5a 核心 TUI、M5b compaction/分支、M4a `--continue`/向上 `AGENTS.md`、最小 `ExtensionRunner`、启动时模型/思考档位配置、P0 安全与测试隔离修复。
 > 原则继承自 PI：**核心小、扩展放外层、harness（`cli`）是能力组装地**。旧 v0.1 那种「内核里建插件注册表 + 钩子洋葱」的方案**不采用**（归档参考：`archive/v0.1-draft`）。
 
 ## 一、三条铁律（改任何新功能前先过）
@@ -49,11 +49,11 @@
 
 ## 四、建议演进顺序（里程碑）
 
-当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准：**P1 M5b compaction/分支已完成**；下一步 P2 M4a；M4b / M4c / M6 MCP / M7 冻结为可选；原生 Anthropic 等其它协议 Provider 明确不做（D15）。下表按历史里程碑整理功能与验收标准，并标注当前状态：
+当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准：**P1 M5b 与 P2 M4a 均已完成**；M4b / M4c / M6 MCP / M7 冻结为可选；原生 Anthropic 等其它协议 Provider 明确不做（D15）。下表按历史里程碑整理功能与验收标准，并标注当前状态：
 
 | 里程碑 | 优先级 / 状态 | 主题 | 交付物 | 验收标准 |
 | --- | --- | --- | --- | --- |
-| M4a | P2 待做（token footer 已完成） | 会话实用化 | `--continue` 继续最近会话；上下文文件向上找 `AGENTS.md`；token 用量 footer | 关掉终端后 `--continue` 能接着聊，JSONL 连续无重复 user 消息 |
+| M4a | **已完成（D17）** | 会话实用化 | `--continue` 继续最近会话；上下文文件向上找 `AGENTS.md`；token 用量 footer | 关掉终端后 `--continue` 能接着聊，JSONL 连续无重复 user 消息；多级 `AGENTS.md` 根→cwd 注入 |
 | M4b | P3 冻结（最小 `ExtensionRunner` 已完成） | 插件系统 | 完整 `ExtensionRunner` + 3 个内置扩展示例（审批、`.env` 保护、Git 快照） | 不开启插件时 `agent` 行为不变；删掉一个插件包程序照常运行 |
 | M4c | P3 冻结 | 工具扩展 + Skills | 新包 `@kern/tools`（grep/glob/ls）+ skills 发现与 `/skill:name` | 只用 `read` 就能按技能描述加载 `SKILL.md` 并完成任务 |
 | M5a | **已完成** | TUI / REPL | `@kern/tui`（React Ink）+ `interactive` 模式 + 启动选择器 | 流式打字不闪屏、工具调用有折叠摘要、Esc 能中断、运行中输入能 steer |

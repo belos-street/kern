@@ -2,7 +2,7 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：当前版本已实现（282 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、上下文压缩与会话分支（`/compact` `/fork` `/branch` `/tree`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
+> 状态：当前版本已实现（289 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、上下文压缩与会话分支（`/compact` `/fork` `/branch` `/tree`）、`--continue` 会话续跑与向上查找 `AGENTS.md`、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
@@ -31,7 +31,7 @@
 | `@kern/cli` | `src/session-manager.ts` | JSONL v2 + `id/parentId` 会话树：message / compaction / custom / opaque unknown、恢复、fork、list |
 | | `src/compaction.ts` | 压缩摘要纯函数：token 粗估、transcript 渲染（预算/截断）、摘要消息与 prompt |
 | | `src/tools/*` | `read` / `write` / `edit` / `bash` 内置工具 |
-| | `src/system-prompt.ts` | 基础规则 + 工具清单 + cwd + `AGENTS.md` |
+| | `src/system-prompt.ts` | 基础规则 + 工具清单 + cwd + 从 cwd 向上查找并注入多份 `AGENTS.md`（根→cwd） |
 | | `src/agent-session.ts` | `AgentSession`：Agent + 持久化 + 工具 + prompt |
 | | `src/print-mode.ts` | print（文本，支持 `--thinking` / `--show-tools`）与 JSON 输出 |
 | | `src/interactive/{adapter,stats-provider,controller}.ts` | 事件归约、Token/缓存/上下文统计与纯 TS 交互控制器 |
@@ -101,6 +101,7 @@ kern -tui --choose            # 启动时用 Radio 选择页选模型与思考�
 kern -tui --local --reasoning-effort high   # 指定模型思考档位；off 关闭模型思考
 kern -p "用一句话介绍当前目录"  # 文本模式单次任务
 kern --session <file> -p "继续"  # 跨多次 CLI 调用延续同一会话
+kern --continue -p "继续"      # 恢复当前目录最近一次会话（-c 同义）
 ```
 
 ## CLI
@@ -131,10 +132,11 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 | `--list-models` | 请求 `GET {base-url}/models` 打印模型 id 后退出（不创建会话文件） |
 | `--cwd <dir>` | 工作目录，默认当前目录；启动前校验目录必须存在（不存在直接报错退出，不建会话文件） |
 | `--session <file>` | 打开已有会话 JSONL 并恢复上下文（跨多次 `-p` 调用延续多轮对话） |
+| `-c`, `--continue` | 恢复当前工作目录最近一次会话（按 mtime；跳过损坏文件并 stderr 提示；无历史时新建并提示；与 `--session` 互斥） |
 | `-v`, `--version` | 显示 Kern 版本号 |
 | `-h`, `--help` | 帮助（含使用示例）；TTY 下自动着色（标题/分区/参数/占位符/环境变量/注释），支持 `NO_COLOR` 与 `FORCE_COLOR`，非 TTY 保持纯文本 |
 
-会话文件位置：`~/.kern/sessions/<encoded-cwd>/<timestamp>_<session-id>.jsonl`，可用 `KERN_SESSION_DIR` 覆盖根目录。每次不带 `--session` 的 `-p` 都是新会话；多轮对话可在 TUI 内连续输入，或用 `--session <file>` 跨次恢复。
+会话文件位置：`~/.kern/sessions/<encoded-cwd>/<timestamp>_<session-id>.jsonl`，可用 `KERN_SESSION_DIR` 覆盖根目录。每次不带 `--session` / `--continue` 的 `-p` 都是新会话；多轮对话可在 TUI 内连续输入，或用 `--session <file>` / `--continue` 跨次恢复（`--continue` 取当前 cwd 下 mtime 最新的有效会话，损坏文件会跳过并告警）。
 
 ```jsonl
 {"type":"session","version":2,"id":"uuid","timestamp":"2026-12-25T06:00:00.000Z","cwd":"/path/to/project"}
@@ -247,7 +249,7 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 - **队列与中断**：`steer`（当前回合结束后注入）与 `followUp`（Agent 本应停止时注入）双队列；`AbortSignal` 全链路取消。
 - **工具执行**：`execute(toolCallId, params, signal, onUpdate)`；并行执行、结果按助手消息里的源顺序落盘；`beforeToolCall` / `afterToolCall` 钩子；`terminate` 提前结束；输出被 `length` 截断时整批工具判失败。
 - **会话持久化**：JSONL 文件 + 带头部与 `id/parentId` 的 entry 树；按 active branch 重建上下文。
-- **Harness 最小集**：`AgentSession`、四个内置工具、`system-prompt`（含 `AGENTS.md`）、print / JSON 模式。
+- **Harness 最小集**：`AgentSession`、四个内置工具、`system-prompt`（从 cwd 向上收集 `AGENTS.md`）、print / JSON 模式。
 
 当前版本刻意简化 / 未包含（按层对照 PI）：
 
@@ -276,7 +278,7 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 
 ```bash
 bun run check        # typecheck + lint + format:check + test
-bun test packages    # 282 条测试（含 TUI 组件、交互控制器与 compaction/分支测试）
+bun test packages    # 289 条测试（含 TUI 组件、交互控制器、compaction/分支与 --continue/AGENTS.md 测试）
 bun run typecheck
 bun run lint
 bun run format
@@ -312,7 +314,8 @@ kern/
 
 - **M4**：`--continue` 会话恢复、插件系统 `ExtensionRunner`（宿主在 `cli`，内核 0 改动）+ 审批 / `.env` 保护扩展、`@kern/tools` 可选工具包与 Skills 渐进加载
 - ~~**M5a（已实现）**~~：新包 `@kern/tui` 基于 React Ink 的交互 TUI（依赖隔离、思考折叠、双行状态栏）+ 最小 `ExtensionRunner`（已用 dogfooding 方式完成，见 `docs/upgrade/tui.md` 第八节复盘）
-- ~~**M5b（已完成）**~~：compaction 上下文压缩（`/compact` + 自动阈值）与会话树分支（`/fork` `/branch` `/tree`）；`--continue` 仍属 P2 M4a
+- ~~**M5b（已完成）**~~：compaction 上下文压缩（`/compact` + 自动阈值）与会话树分支（`/fork` `/branch` `/tree`）
+- ~~**M4a（已完成）**~~：`--continue` 恢复当前目录最近会话、`AGENTS.md` 向上查找注入（token footer 已在此前完成）
 - **M6**：MCP 客户端插件（P3 冻结可选）
 - **M7**：RPC 模式与更完整的 SDK 导出、system prompt 写入 transcript
 
