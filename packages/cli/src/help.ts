@@ -43,7 +43,7 @@ Options:
 
 Environment:
   .env / .env.local         Loaded automatically (shell env vars take precedence)
-  OPENAI_API_KEY / KERN_API_KEY
+  OPENAI_API_KEY / OPENCODE_API_KEY / KERN_API_KEY
   OPENAI_BASE_URL / KERN_BASE_URL
   KERN_MODEL / DEFAULT_MODEL
   KERN_CONTEXT_WINDOW       Override model context window (tokens; --context-window takes precedence)

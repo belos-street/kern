@@ -197,6 +197,27 @@ function readCliVersion(): string {
   return typeof parsed.version === 'string' ? parsed.version : '0.0.0'
 }
 
+/**
+ * OpenAI-compatible 请求头：始终带 kern User-Agent；OpenCode 端点额外带稳定会话头，
+ * 用于路由与 prompt 缓存（OpenCode Go 缺少 x-opencode-session 会直接 HTTP 400）。
+ */
+export function buildOpenAICompatibleHeaders(
+  baseUrl: string,
+  sessionId: string,
+  version: string = readCliVersion()
+): Record<string, string> {
+  const headers: Record<string, string> = { 'User-Agent': `kern/${version}` }
+  try {
+    const hostname = new URL(baseUrl).hostname
+    if (hostname === 'opencode.ai' || hostname.endsWith('.opencode.ai')) {
+      headers['x-opencode-session'] = sessionId
+    }
+  } catch {
+    // 非法 URL 交给 fetch 报错，这里只决定是否附加 OpenCode 会话头
+  }
+  return headers
+}
+
 function parseContextWindowEnv(raw: string | undefined): number | undefined {
   if (raw === undefined || raw.trim() === '') return undefined
   return parsePositiveInteger(raw.trim(), 'KERN_CONTEXT_WINDOW')
@@ -297,6 +318,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     KERN_BASE_URL: process.env.KERN_BASE_URL,
     OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
     KERN_API_KEY: process.env.KERN_API_KEY,
+    OPENCODE_API_KEY: process.env.OPENCODE_API_KEY,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     LOCAL_MODEL: process.env.LOCAL_MODEL,
     LOCAL_BASE_URL: process.env.LOCAL_BASE_URL
@@ -397,7 +419,11 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     }
   }
 
-  const providerConfig = { baseUrl, apiKey }
+  const providerConfig = {
+    baseUrl,
+    apiKey,
+    headers: buildOpenAICompatibleHeaders(baseUrl, resolvedSessionManager.header.id)
+  }
   const provider = openaiCompatibleProvider(providerConfig)
   const models = createModels([provider])
   const model: Model = openaiCompatibleModel(modelId, providerConfig, { contextWindow })

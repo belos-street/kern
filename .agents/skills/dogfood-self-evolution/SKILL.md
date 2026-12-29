@@ -27,6 +27,8 @@ description: 用 dogfooding 自举方式自进化 Kern（强模型写测试契�
 
 ## 二、标准七步闭环
 
+> **模型端点（本项目默认）**：`.env` 默认走 OpenCode Go（`KERN_BASE_URL=https://opencode.ai/inference/go/openai/v1`、`KERN_MODEL=deepseek-v4.1-flash`、`OPENCODE_API_KEY=oc_sk_...`）。`run-dogfood.ts` 会优先读取 `$KERN_BASE_URL` / `$KERN_MODEL`，因此默认即可派活；需要本地 LM Studio 时显式传 `--base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-api-key`。OpenCode Go 外部客户端必须带 `x-opencode-session`（CLI 已按会话自动发送）与 `User-Agent`，缺少会返回 HTTP 400。
+
 ### 0. 安全与基线检查
 
 - 确认在独立分支（禁止直接在 `main` 上让本地模型试错）：`git checkout -b feat/dogfood-<主题>`，且 `git status` 干净。

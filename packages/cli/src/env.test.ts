@@ -68,6 +68,20 @@ describe('loadEnvFiles', () => {
     expect(process.env[key]).toBe('from-dotenv')
   })
 
+  test('skips all env files when KERN_DISABLE_ENV_FILES=1', () => {
+    const root = makeTempDir()
+    const key = 'KERN_TEST_DISABLED'
+    trackKey(key)
+    writeFileSync(join(root, '.env'), `${key}=should-not-load\n`, 'utf8')
+    process.env.KERN_DISABLE_ENV_FILES = '1'
+    try {
+      loadEnvFiles({ projectRoot: root, cwd: root })
+      expect(process.env[key]).toBeUndefined()
+    } finally {
+      delete process.env.KERN_DISABLE_ENV_FILES
+    }
+  })
+
   test('prefers .env.local over .env and falls back to projectRoot', () => {
     const projectRoot = makeTempDir()
     const cwd = join(projectRoot, 'nested')

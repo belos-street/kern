@@ -27,8 +27,8 @@ const REPO_ROOT = resolve(import.meta.dir, '../../../..')
 const HELP = `Usage: bun run-dogfood.ts (--prompt-file <file> | --prompt <text>) [options]
 Options:
   --cwd <dir>          Working directory for the slice (default: kern repo root)
-  --base-url <url>     OpenAI-compatible base URL (default: $LOCAL_BASE_URL or http://127.0.0.1:1234/v1)
-  --model <id>         Model id (default: $LOCAL_MODEL or qwen/qwen4-35b-a3b)
+  --base-url <url>     OpenAI-compatible base URL (default: $KERN_BASE_URL or $LOCAL_BASE_URL or http://127.0.0.1:1234/v1)
+  --model <id>         Model id (default: $KERN_MODEL or $LOCAL_MODEL or qwen/qwen4-35b-a3b)
   --max-turns <n>      Max tool-execution rounds before Kern brakes (default: 12)
   --timeout-sec <sec>  Wall timeout; sends SIGINT then SIGKILL after 5s (default: 300)
   --no-api-key         Force no Authorization header (auto-enabled for localhost / 127.0.0.1)
@@ -39,8 +39,9 @@ function parseArgs(argv: string[]): Options | null {
   if (argv.includes('--help') || argv.includes('-h')) return null
   const opts: Partial<Options> & { noApiKey: boolean } = {
     cwd: REPO_ROOT,
-    baseUrl: process.env.LOCAL_BASE_URL || 'http://127.0.0.1:1234/v1',
-    model: process.env.LOCAL_MODEL || 'qwen/qwen4-35b-a3b',
+    baseUrl:
+      process.env.KERN_BASE_URL || process.env.LOCAL_BASE_URL || 'http://127.0.0.1:1234/v1',
+    model: process.env.KERN_MODEL || process.env.LOCAL_MODEL || 'qwen/qwen4-35b-a3b',
     maxTurns: 12,
     timeoutSec: 300,
     noApiKey: false

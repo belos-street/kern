@@ -53,6 +53,7 @@ export interface LoadEnvOptions {
  * Bun 自动加载 cwd/.env 已写入的键也会被视为“已存在”而保留。
  */
 export function loadEnvFiles(options: LoadEnvOptions = {}): void {
+  if (process.env.KERN_DISABLE_ENV_FILES === '1') return
   const override = options.override ?? false
   const projectRoot = options.projectRoot ?? resolve(import.meta.dir, '../../..')
   const cwd = options.cwd ?? process.cwd()

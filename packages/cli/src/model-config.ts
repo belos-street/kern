@@ -22,6 +22,7 @@ export interface ConnectionEnv {
   KERN_BASE_URL?: string
   OPENAI_BASE_URL?: string
   KERN_API_KEY?: string
+  OPENCODE_API_KEY?: string
   OPENAI_API_KEY?: string
   LOCAL_MODEL?: string
   LOCAL_BASE_URL?: string
@@ -55,7 +56,7 @@ export function resolveConnectionConfig(
       overrides.baseUrl ?? env.KERN_BASE_URL ?? env.OPENAI_BASE_URL ?? DEFAULT_NON_LOCAL_BASE_URL,
     apiKey: overrides.noApiKey
       ? ''
-      : (overrides.apiKey ?? env.KERN_API_KEY ?? env.OPENAI_API_KEY ?? '')
+      : (overrides.apiKey ?? env.KERN_API_KEY ?? env.OPENCODE_API_KEY ?? env.OPENAI_API_KEY ?? '')
   }
 }
 
@@ -106,7 +107,8 @@ export function parseLmStudioContextWindow(payload: unknown, modelId: string): n
 
 /** 已知模型的上下文长度内置映射（数字取字面量，避免依赖运行时探测）。 */
 const KNOWN_MODEL_CONTEXT_WINDOW: Record<string, number> = {
-  'deepseek-flash': 1_048_576
+  'deepseek-flash': 1_048_576,
+  'deepseek-v4.1-flash': 1_000_000
 }
 
 /** 查询内置已知模型表的上下文长度；未知或空 id 返回 undefined，由调用方继续探测或回退默认值。 */

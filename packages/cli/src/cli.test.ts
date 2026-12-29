@@ -10,7 +10,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseArgs } from './cli.ts'
+import { buildOpenAICompatibleHeaders, parseArgs } from './cli.ts'
 
 const cliPath = join(import.meta.dir, 'cli.ts')
 
@@ -78,6 +78,7 @@ function buildCliEnv(
       key === 'DEFAULT_MODEL' ||
       key.startsWith('KERN_') ||
       key.startsWith('OPENAI_') ||
+      key.startsWith('OPENCODE_') ||
       key.startsWith('LOCAL_')
     ) {
       continue
@@ -92,10 +93,12 @@ function buildCliEnv(
 }
 
 async function runCli(argv: string[], env: Record<string, string | undefined> = {}) {
+  // 子进程 cwd 用空临时目录并禁用 .env 加载，避免仓库根真实 .env 污染测试。
   const proc = Bun.spawn(['bun', cliPath, ...argv], {
     stdout: 'pipe',
     stderr: 'pipe',
-    env: buildCliEnv(process.env, env)
+    cwd: makeTempDir(),
+    env: { ...buildCliEnv(process.env, env), KERN_DISABLE_ENV_FILES: '1' }
   })
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
@@ -114,6 +117,29 @@ function findSessionFiles(sessionDir: string): string[] {
   }
   return files
 }
+
+describe('buildOpenAICompatibleHeaders', () => {
+  test('always sends kern User-Agent and adds session header only for OpenCode hosts', () => {
+    expect(
+      buildOpenAICompatibleHeaders(
+        'https://opencode.ai/inference/go/openai/v1',
+        'session-1',
+        '0.2.0'
+      )
+    ).toEqual({
+      'User-Agent': 'kern/0.2.0',
+      'x-opencode-session': 'session-1'
+    })
+    expect(
+      buildOpenAICompatibleHeaders('https://api.deepseek.com/v1', 'session-1', '0.2.0')
+    ).toEqual({
+      'User-Agent': 'kern/0.2.0'
+    })
+    expect(buildOpenAICompatibleHeaders('not a url', 'session-1', '0.2.0')).toEqual({
+      'User-Agent': 'kern/0.2.0'
+    })
+  })
+})
 
 describe('buildCliEnv', () => {
   test('strips host color and kern variables before applying overrides', () => {
@@ -718,7 +744,11 @@ describe('CLI', () => {
       {
         stdout: 'pipe',
         stderr: 'pipe',
-        env: buildCliEnv(process.env, { KERN_SESSION_DIR: sessionDir })
+        cwd: projectDir,
+        env: {
+          ...buildCliEnv(process.env, { KERN_SESSION_DIR: sessionDir }),
+          KERN_DISABLE_ENV_FILES: '1'
+        }
       }
     )
 

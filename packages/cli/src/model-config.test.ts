@@ -104,13 +104,20 @@ describe('resolveConnectionConfig', () => {
       apiKey: 'cli-key'
     })
     expect(resolveConnectionConfig({ local: false, noApiKey: true }, env).apiKey).toBe('')
+    expect(
+      resolveConnectionConfig(
+        { local: false, noApiKey: false },
+        { OPENCODE_API_KEY: 'opencode-key', OPENAI_API_KEY: 'openai-key' }
+      ).apiKey
+    ).toBe('opencode-key')
   })
 
   test('local mode ignores cloud env and uses local defaults', () => {
     const env = {
       DEFAULT_MODEL: 'deepseek-flash',
       OPENAI_BASE_URL: 'https://api.deepseek.com',
-      OPENAI_API_KEY: 'cloud-key'
+      OPENAI_API_KEY: 'cloud-key',
+      OPENCODE_API_KEY: 'opencode-key'
     }
     expect(resolveConnectionConfig({ local: true, noApiKey: false }, env)).toEqual({
       modelId: 'qwen/qwen4-35b-a3b',
@@ -186,6 +193,7 @@ describe('parseReasoningEffort', () => {
 describe('resolveKnownModelContextWindow', () => {
   test('returns the built-in context window for known model ids', () => {
     expect(resolveKnownModelContextWindow('deepseek-flash')).toBe(1_048_576)
+    expect(resolveKnownModelContextWindow('deepseek-v4.1-flash')).toBe(1_000_000)
   })
 
   test('returns undefined for unknown or empty model ids', () => {
