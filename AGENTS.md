@@ -124,6 +124,7 @@ kern -tui --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-ap
 | [upgrade/tui.md](docs/upgrade/tui.md) | TUI 与交互模式升级方案（新增 `packages/tui` 包） |
 | [upgrade/session-compaction.md](docs/upgrade/session-compaction.md) | 会话树分支 / fork / compaction 压缩演进方案 |
 | [upgrade/more-features.md](docs/upgrade/more-features.md) | 其它常用功能：扩展工具包、MCP、审批、skills、第二 Provider、RPC 等 |
+| [upgrade/p3-breakdown.md](docs/upgrade/p3-breakdown.md) | P3 冻结项细分工作包：A1~A8 扩展 / B1~B8 工具与 Skills / C1~C4 MCP / D1~D3 RPC-SDK / E1~E3 TUI（依赖、规模、验收） |
 
 ### 变更与模板
 

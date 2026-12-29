@@ -3,6 +3,7 @@
 > 目标：像 PI 一样支持「用 TypeScript 文件给 agent 加能力」，但**不在 `agent` 内核里加插件系统**。
 > 核心手法一句话：**插件住在 `cli`（harness）层，由 `ExtensionRunner` 把 N 个插件的 handler 聚合成传给 `Agent` 的 4~6 个回调函数。**
 > **现状差距（2026-12-27）**：当前代码只有最小版 `ExtensionRunner`（`packages/cli/src/extensions/runner.ts`），API 为 `registerTool` / `onBeforeToolCall` / `setStatus`，handler 入参是 `{ toolCallId, toolName, args }`，尚无 `types.ts`、`on(event)`、`registerCommand`、`appendEntry`、`appendSystemPrompt`、`ctx.confirm`、`after_tool_call` / `context` 聚合与 `session_start`。CLI 已有 `--extension` 与 `--trust-project-extensions`（项目 `.kern/extensions` 默认不自动加载），尚无 `-e` 短参、`--no-extensions` 与 builtin extensions。本文描述 M4b 目标设计，落地前按差距补 change spec。
+> **施工切片**：P3-A（A1~A8）的依赖、规模、执行建议与验收要点见 [p3-breakdown.md](./p3-breakdown.md)。
 
 ## 一、为什么不用旧草案的「内核插件协议 + 洋葱管线」
 

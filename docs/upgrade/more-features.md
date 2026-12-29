@@ -2,6 +2,7 @@
 
 > 每个候选功能都标注：**放哪（包归属）**、**用哪个扩展点（改不改内核）**、**学习价值**与**建议阶段**。
 > 结论先行：下面绝大部分都不需要碰 `packages/agent` 与 `packages/ai` 的循环代码。
+> 施工切片（P3-B/C/D 的依赖、规模、验收）见 [p3-breakdown.md](./p3-breakdown.md)。
 
 ## 1. 更多内置/可选工具 → 新 workspace 包 `@kern/tools`
 

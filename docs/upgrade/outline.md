@@ -25,10 +25,11 @@
 | **P0** | 测试环境隔离、扩展信任边界（默认关闭项目自动加载）、失败助手消息统一过滤、Usage 语义去重、`/new` 新会话切换 | 本文「一、当前基线」、[architecture.md](../architecture.md) | **已完成**，先保证测试可复现、上下文统计正确与运行安全 |
 | **P1** | **M5b compaction + 会话分支**（`/compact`、`/fork`、`/branch`、`/tree`） | [session-compaction.md](./session-compaction.md)、[changes/20261229-m5b-compaction-branch](../changes/20261229-m5b-compaction-branch/proposal.md) | **已完成（D16）**；SessionEntry v2、空闲压缩、分支命令、fork/list/custom |
 | **P2** | M4a `--continue` + 向上查找 `AGENTS.md` 注入（token footer 已完成） | [changes/20261229-m4a-continue-agents-context](../changes/20261229-m4a-continue-agents-context/proposal.md)、[session-compaction.md](./session-compaction.md) 第五节 | **已完成（D17）**；`--continue` 复用 `SessionManager.list(cwd)`，`AGENTS.md` 根→cwd 多块注入 |
-| **P3** | M4b 完整 `ExtensionAPI`、审批 / `.env` 保护 / Git 快照示例 | [plugin-system.md](./plugin-system.md)、[more-features.md](./more-features.md) 第二节 | **冻结 / 可选**；Git 快照需先补详细设计 |
-| **P3** | M4c `@kern/tools`、Skills、Prompt Templates | [more-features.md](./more-features.md) 第一、三节 | **冻结 / 可选** |
-| **P3** | M6 MCP 客户端、M7 RPC / SDK | [more-features.md](./more-features.md) 第五、六节 | **冻结 / 可选** |
-| **P3** | TUI 斜杠补全、Markdown 渲染、运行时 `/model` | [tui.md](./tui.md) | **冻结 / 可选**；核心 TUI 已够用，不做精致度扩张 |
+| **P3-A** | M4b 扩展系统完整化：A1 API/类型、A2 事件聚合、A3 命令/Context、A4 appendEntry/SystemPrompt、A5 confirm 浮层、A6a/b/c 示例扩展、A7 开关、A8 集成测试 | [p3-breakdown.md](./p3-breakdown.md)（A1~A8）、[plugin-system.md](./plugin-system.md)、[more-features.md](./more-features.md) 第二节 | **冻结 / 可选**；建议最优先解冻；Git 快照 A6c 需先补详细设计 |
+| **P3-B** | M4c 工具包与 Skills：B1 `@kern/tools` 脚手架、B2 glob/ls、B3 grep、B4 CLI 工具选择、B5 Skills 发现、B6 `/skill:`、B7 Prompt Templates、B8 可选工具 | [p3-breakdown.md](./p3-breakdown.md)（B1~B8）、[more-features.md](./more-features.md) 第一、三节 | **冻结 / 可选**；B1 先行，B5/B6/B7 独立于工具 |
+| **P3-C** | M6 MCP 客户端：C1 stdio JSON-RPC、C2 工具适配、C3 配置/生命周期、C4 fixture 与文档 | [p3-breakdown.md](./p3-breakdown.md)（C1~C4）、[more-features.md](./more-features.md) 第五节 | **冻结 / 可选**；建议在 P3-A 之后 |
+| **P3-D** | M7 RPC / SDK：D1 `--mode rpc`、D2 SDK 导出整理、D3 观测/导出（可选） | [p3-breakdown.md](./p3-breakdown.md)（D1~D3）、[more-features.md](./more-features.md) 第六节 | **冻结 / 可选**；工作量小可随时解冻 |
+| **P3-E** | TUI 可选增强：E1 斜杠补全、E2 Markdown 渲染、E3 运行时 `/model`（hold） | [p3-breakdown.md](./p3-breakdown.md)（E1~E3）、[tui.md](./tui.md) | **冻结 / 可选**；E3 与既有决策冲突需先改决策 |
 | **不做** | Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider | [more-features.md](./more-features.md) 第四节（历史方案，已废弃） | **明确非目标（D15）**；只支持 OpenAI Chat Completions 兼容端点，其它模型经兼容网关接入 |
 
 ## 三、后续功能大纲
@@ -126,6 +127,7 @@
 | 文档 | 说明 | 状态 |
 | --- | --- | --- |
 | [outline.md](./outline.md) | 本大纲：功能清单、对应文档、状态与缺口 | 维护中 |
+| [p3-breakdown.md](./p3-breakdown.md) | P3 冻结项细分：A1~A8 / B1~B8 / C1~C4 / D1~D3 / E1~E3 的依赖、规模、执行建议与验收要点 | P3 施工索引（全部冻结） |
 | [README.md](./README.md) | 升级路线总览：三条铁律、挂点对照表、里程碑总表、明确不做 | 总索引（部分里程碑描述待随进度刷新） |
 | [tui.md](./tui.md) | TUI 技术选型、交互设计、状态栏、分阶段 T0~T7 与 dogfood 复盘 | 核心已完成 |
 | [plugin-system.md](./plugin-system.md) | 插件 / 扩展系统完整设计（目标 API 与当前最小版有差异） | 设计已写，部分实现待补 |
@@ -135,8 +137,8 @@
 
 ## 五、待补详细设计的缺口
 
-1. **Git 快照扩展**：只在 `agent_end` / builtin / `CustomEntry` 示例中提及；需要补快照触发时机、存储格式、回滚命令与验收标准。
-2. **TUI 可选增强**：斜杠补全、Markdown 渲染、运行时 `/model` 切换没有独立方案；需要时单独开 change-id。
+1. **Git 快照扩展（P3-A6c）**：已在 [p3-breakdown.md](./p3-breakdown.md) 拆为独立切片，但仍需补快照触发时机、存储格式、回滚命令与验收标准的详细设计。
+2. **TUI 可选增强（P3-E）**：E1/E2 已给出切片与验收方向，实现前仍各自开 change 文档；E3 运行时 `/model` 需先改既有决策。
 3. **历史决策记录**：`decisions.md` 只追加不覆盖；若未来启用 `model_change` 运行时切换等与既有决策冲突的能力，需要新增决策条目说明修订原因。
 4. **`AGENTS.md` token 预算**：M4a v1 按根→cwd 注入全部非空文件、不截断；如需预算控制再单独开 design。
 
@@ -146,11 +148,11 @@
    - **M5b compaction + 会话分支**：已按 [session-compaction.md](./session-compaction.md) 与 change 归档实现并测试（282 pass）。
 2. **P2 日常小项（已完成）**：
    - M4a `--continue` 与 `AGENTS.md` 向上查找注入已实现（289 pass，D17）。
-3. **P3 冻结 / 可选（暂不排期）**：
-   - M4b 完整 `ExtensionAPI` 与审批 / `.env` 保护 / Git 快照示例。
-   - M4c `@kern/tools`、Skills、Prompt Templates。
-   - M6 MCP 客户端；M7 RPC / SDK。
-   - TUI 斜杠补全、Markdown 渲染、运行时 `/model`。
+3. **P3 冻结 / 可选（暂不排期；细分见 [p3-breakdown.md](./p3-breakdown.md)）**：
+   - P3-A M4b 扩展系统（A1~A8：API/事件/命令/持久化/confirm/示例/开关/测试）。
+   - P3-B M4c 工具包与 Skills（B1~B8）。
+   - P3-C M6 MCP 客户端（C1~C4）；P3-D M7 RPC / SDK（D1~D3）。
+   - P3-E TUI 斜杠补全、Markdown 渲染、运行时 `/model`（E3 hold 需先改决策）。
 4. **明确不做**：
    - Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider（D15）；需要时通过 OpenAI Chat Completions 兼容网关接入。
 

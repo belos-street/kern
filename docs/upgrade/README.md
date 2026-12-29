@@ -46,6 +46,7 @@
 | TUI 与交互模式 | [tui.md](./tui.md) | 新建 `@kern/tui` 包做渲染原语；`cli` 增加 `interactive` 模式消费 `AgentEvent` 与键位；支持 Esc 中断与 steering | **0 改动** |
 | 会话分支与 Compaction | [session-compaction.md](./session-compaction.md) | 扩展 `SessionEntry`（compaction / branch_summary / model_change）；重建上下文 + `transformContext` 注入压缩结果 | **0 改动**（现有 `transformContext` 足够） |
 | 其它常用功能 | [more-features.md](./more-features.md) | 扩展工具包、MCP、审批插件、skills、prompt templates、RPC、统计等（§4 原生 Anthropic Provider 已废弃，D15） | 基本全在包外层 |
+| P3 冻结项细分 | [p3-breakdown.md](./p3-breakdown.md) | 把 P3 拆成 A1~A8（扩展）/ B1~B8（工具与 Skills）/ C1~C4（MCP）/ D1~D3（RPC/SDK）/ E1~E3（TUI），逐项标依赖、规模、执行建议与验收 | 均在外层 |
 
 ## 四、建议演进顺序（里程碑）
 

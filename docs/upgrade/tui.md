@@ -2,7 +2,7 @@
 
 > 目标：支持在终端里多轮对话、**流式显示思考内容与正式回答**、查看工具折叠卡片、中途插话（steer/followUp）、Esc 中断，以及底部状态栏实时展示**已加载扩展 / 工具、Token 用量、缓存命中率、上下文占比**。
 > 架构红线：**TUI 不进 `agent` / `ai`，不把 `Agent` 改成 TUI 专用形态**。`agent` 输出 `AgentEvent`，TUI 只订阅事件并调用 `session.prompt` / `agent.steer` / `agent.followUp` / `agent.abort`。
-> 状态说明（2026-12-27）：本文是 T0–T7 设计与复盘存档，核心 TUI 已实现；文中提到的运行时 `/model`、`/compact`、斜杠补全、扩展快捷键等未实现或已调整项，以 [outline.md](./outline.md) 优先级表为准。
+> 状态说明（2026-12-27）：本文是 T0–T7 设计与复盘存档，核心 TUI 已实现；`/compact` 已在 M5b 实现；文中提到的运行时 `/model`、斜杠补全、扩展快捷键等未实现或已调整项，以 [outline.md](./outline.md) 优先级表为准；P3-E 细分见 [p3-breakdown.md](./p3-breakdown.md)（E3 hold）。
 
 ## 一、技术选型决定：React Ink（依赖隔离在 `@kern/tui` 包）
 
