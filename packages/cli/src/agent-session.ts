@@ -178,8 +178,8 @@ export class AgentSession {
     if (this.compacting) {
       throw new Error('Agent is currently compacting. Wait for completion.')
     }
+    this.lastCompactionError = undefined
     if (!this.agent.state.isStreaming && this.shouldAutoCompact()) {
-      this.lastCompactionError = undefined
       try {
         await this.compact()
       } catch (error) {
@@ -245,7 +245,9 @@ export class AgentSession {
     try {
       const stream = await this.streamFn(this.model, request, {
         signal: controller.signal,
-        maxTokens: SUMMARY_MAX_TOKENS
+        maxTokens: SUMMARY_MAX_TOKENS,
+        // 摘要请求显式关闭思考，避免把 2048 token 预算耗在 reasoning 上
+        reasoningEffort: 'off'
       })
       const response = await waitForSummaryResponse(
         stream.result(),

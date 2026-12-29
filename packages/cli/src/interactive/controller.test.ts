@@ -355,6 +355,28 @@ describe('InteractiveController', () => {
     controller.dispose()
   })
 
+  test('surfaces auto-compaction failures as an overlay after the prompt completes', async () => {
+    const { session } = createHarness([
+      {
+        content: [{ type: 'text', text: 'first' }],
+        usage: { input: 900, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 910 }
+      },
+      { stopReason: 'error', errorMessage: 'auto summary boom' },
+      { content: [{ type: 'text', text: 'second' }] }
+    ])
+    session.agent.state.model = { ...session.agent.state.model, contextWindow: 1000 }
+    const controller = new InteractiveController(session, { cwdLabel: '~/p' })
+    await controller.submit(`first ${'x'.repeat(700)}`)
+    expect(controller.getViewState().overlay).toBeNull()
+
+    await controller.submit('second prompt')
+    const state = controller.getViewState()
+    expect(state.overlay?.title).toBe('自动压缩失败')
+    expect(state.overlay?.lines.join('\n')).toContain('auto summary boom')
+    expect(JSON.stringify(state.entries.at(-1))).toContain('second')
+    controller.dispose()
+  })
+
   test('/tree command errors are surfaced as overlay instead of rejecting submit', async () => {
     const { session } = createHarness([])
     const controller = new InteractiveController(session, { cwdLabel: '~/p' })

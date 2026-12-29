@@ -113,6 +113,16 @@ export class InteractiveController {
         })
       } else {
         await this.session.prompt(text)
+        if (this.session.lastCompactionError) {
+          this.overlay = {
+            title: '自动压缩失败',
+            lines: [
+              this.session.lastCompactionError,
+              '上下文可能已超过阈值；可尝试手动 /compact 或检查模型配置。'
+            ]
+          }
+          this.emit()
+        }
       }
     } catch (error) {
       this.overlay = {

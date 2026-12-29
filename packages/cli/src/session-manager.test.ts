@@ -345,6 +345,40 @@ describe('SessionManager', () => {
     expect(compId).toBeTruthy()
   })
 
+  test('rejects assistant boundary whose toolCalls lack matching toolResults', () => {
+    const manager = SessionManager.inMemory('/tmp')
+    manager.appendMessage(userMessage('u1'))
+    const toolAssistant = assistantMessage('')
+    toolAssistant.content = [
+      { type: 'toolCall', id: 'call-missing', name: 'read', arguments: { path: 'x' } }
+    ]
+    const assistantId = manager.appendMessage(toolAssistant)
+    expect(() => manager.appendCompaction('S', assistantId, 10)).toThrow(
+      'assistant toolCall call-missing has no matching toolResult'
+    )
+
+    const okManager = SessionManager.inMemory('/tmp')
+    okManager.appendMessage(userMessage('u1'))
+    const okAssistant = assistantMessage('')
+    okAssistant.content = [
+      { type: 'toolCall', id: 'call-ok', name: 'read', arguments: { path: 'x' } }
+    ]
+    const okAssistantId = okManager.appendMessage(okAssistant)
+    okManager.appendMessage({
+      role: 'toolResult',
+      toolCallId: 'call-ok',
+      toolName: 'read',
+      content: [{ type: 'text', text: 'result' }],
+      isError: false,
+      timestamp: 4
+    })
+    expect(okManager.appendCompaction('S', okAssistantId, 10)).toBeTruthy()
+    const messages = okManager.buildMessages()
+    expect(messages).toHaveLength(3)
+    expect(messages[1]).toMatchObject({ role: 'assistant' })
+    expect(messages[2]).toMatchObject({ role: 'toolResult', toolCallId: 'call-ok' })
+  })
+
   test('two compactions only keep the latest summary and the new kept range', () => {
     const dir = makeTempDir()
     const cwd = '/tmp/two-compactions'

@@ -11,7 +11,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { buildOpenAICompatibleHeaders, parseArgs } from './cli.ts'
+import {
+  applyDefaultReasoningEffort,
+  buildOpenAICompatibleHeaders,
+  createMutableProviderHeaders,
+  parseArgs
+} from './cli.ts'
 
 const cliPath = join(import.meta.dir, 'cli.ts')
 
@@ -139,6 +144,34 @@ describe('buildOpenAICompatibleHeaders', () => {
     expect(buildOpenAICompatibleHeaders('not a url', 'session-1', '0.2.0')).toEqual({
       'User-Agent': 'kern/0.2.0'
     })
+  })
+
+  test('default reasoning effort does not override an explicit per-request effort', () => {
+    expect(applyDefaultReasoningEffort(undefined, 'high')).toEqual({ reasoningEffort: 'high' })
+    expect(applyDefaultReasoningEffort({ maxTokens: 10 }, undefined)).toEqual({ maxTokens: 10 })
+    expect(applyDefaultReasoningEffort({ maxTokens: 10, reasoningEffort: 'off' }, 'high')).toEqual({
+      maxTokens: 10,
+      reasoningEffort: 'off'
+    })
+  })
+
+  test('mutable provider headers follow active session changes for OpenCode hosts', () => {
+    const state = createMutableProviderHeaders(
+      'https://opencode.ai/inference/go/openai/v1',
+      'session-1'
+    )
+    expect(state.headers['x-opencode-session']).toBe('session-1')
+    expect(state.headers['User-Agent']).toMatch(/^kern\//)
+    const sameReference = state.headers
+    state.setSessionId('session-2')
+    expect(state.headers).toBe(sameReference)
+    expect(state.headers['x-opencode-session']).toBe('session-2')
+
+    const nonOpenCode = createMutableProviderHeaders('https://api.deepseek.com/v1', 'session-1')
+    expect(nonOpenCode.headers['x-opencode-session']).toBeUndefined()
+    nonOpenCode.setSessionId('session-2')
+    expect(nonOpenCode.headers['x-opencode-session']).toBeUndefined()
+    expect(nonOpenCode.headers['User-Agent']).toMatch(/^kern\//)
   })
 })
 
@@ -673,9 +706,11 @@ describe('CLI', () => {
   test('--list-models queries the endpoint without creating a session file', async () => {
     const workDir = makeTempDir()
     const sessionDir = join(workDir, 'sessions')
+    const seenHeaders: Array<Record<string, string>> = []
     const server = Bun.serve({
       port: 0,
-      fetch() {
+      fetch(request) {
+        seenHeaders.push(Object.fromEntries(request.headers.entries()))
         return new Response(
           JSON.stringify({
             object: 'list',
@@ -694,6 +729,7 @@ describe('CLI', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toBe('qwen/qwen4-35b-a3b\nmeta/other\n')
+    expect(seenHeaders[0]?.['user-agent']).toMatch(/^kern\//)
     expect(() => readdirSync(sessionDir)).toThrow()
   })
 

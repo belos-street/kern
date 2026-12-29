@@ -7,9 +7,12 @@
 import { randomUUID } from 'node:crypto'
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   readdirSync,
   statSync,
   writeFileSync
@@ -121,6 +124,34 @@ function resolveSessionsDir(dir?: string): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 只读取 JSONL 首行（header），避免 list 扫描长会话时把整个文件读进内存。 */
+function readFirstLine(file: string): string {
+  const fd = openSync(file, 'r')
+  const chunks: Buffer[] = []
+  const buffer = Buffer.alloc(4096)
+  let total = 0
+  const MAX_HEADER_BYTES = 1024 * 1024
+  try {
+    while (total < MAX_HEADER_BYTES) {
+      const bytes = readSync(fd, buffer, 0, buffer.length, null)
+      if (bytes <= 0) break
+      const slice = Buffer.from(buffer.subarray(0, bytes))
+      const newlineIndex = slice.indexOf(0x0a)
+      if (newlineIndex !== -1) {
+        chunks.push(slice.subarray(0, newlineIndex))
+        return Buffer.concat(chunks).toString('utf8').replace(/\r$/, '')
+      }
+      chunks.push(slice)
+      total += bytes
+    }
+  } finally {
+    closeSync(fd)
+  }
+  const joined = Buffer.concat(chunks).toString('utf8').replace(/\r$/, '').trim()
+  if (joined === '') throw new Error('Session file is empty')
+  return joined
 }
 
 function parseHeader(line: string): SessionHeader {
@@ -316,9 +347,7 @@ export class SessionManager {
       if (!name.endsWith('.jsonl')) continue
       const file = join(dir, name)
       try {
-        const content = readFileSync(file, 'utf8')
-        const firstLine = content.split('\n').find((line) => line.trim() !== '')
-        if (!firstLine) throw new Error('Session file is empty')
+        const firstLine = readFirstLine(file)
         const header = parseHeader(firstLine)
         if (resolve(header.cwd) !== resolve(cwd)) continue
         results.push({ file, header, mtimeMs: statSync(file).mtimeMs })
@@ -592,6 +621,27 @@ export class SessionManager {
         throw new Error(
           `Invalid compaction firstKeptEntryId: ${firstKeptEntryId} must come after the previous compaction entry`
         )
+      }
+    }
+    if (keptEntry.type === 'message' && keptEntry.message.role === 'assistant') {
+      const toolCallIds = keptEntry.message.content
+        .filter((block) => block.type === 'toolCall')
+        .map((block) => block.id)
+      if (toolCallIds.length > 0) {
+        const resultIds = new Set<string>()
+        for (let i = keptIndex + 1; i < compactionIndex; i++) {
+          const entry = branch[i]
+          if (entry?.type === 'message' && entry.message.role === 'toolResult') {
+            resultIds.add(entry.message.toolCallId)
+          }
+        }
+        for (const toolCallId of toolCallIds) {
+          if (!resultIds.has(toolCallId)) {
+            throw new Error(
+              `Invalid compaction firstKeptEntryId: ${firstKeptEntryId} assistant toolCall ${toolCallId} has no matching toolResult`
+            )
+          }
+        }
       }
     }
     return keptIndex

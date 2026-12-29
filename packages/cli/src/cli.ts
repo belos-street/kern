@@ -4,10 +4,11 @@
  * 用法：kern -p "prompt" | kern --json "prompt" | kern -tui | kern --list-models --base-url http://localhost:1234/v1
  */
 
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createModels, openaiCompatibleModel, openaiCompatibleProvider } from '@kern/ai'
-import type { Model, ReasoningEffort } from '@kern/ai'
+import type { Model, ReasoningEffort, StreamOptions } from '@kern/ai'
 import type { BeforeToolCallContext } from '@kern/agent'
 import { mountStartupPicker } from '@kern/tui'
 import { AgentSession } from './agent-session.ts'
@@ -224,6 +225,31 @@ export function buildOpenAICompatibleHeaders(
   return headers
 }
 
+/** 只在调用方未显式指定思考档位时注入 CLI 全局默认（如摘要请求显式传 off 不被覆盖）。 */
+export function applyDefaultReasoningEffort(
+  options: StreamOptions | undefined,
+  reasoningEffort: ReasoningEffort | undefined
+): StreamOptions | undefined {
+  if (reasoningEffort === undefined || options?.reasoningEffort !== undefined) return options
+  return { ...options, reasoningEffort }
+}
+
+/** 可随当前会话切换的 provider headers（provider 每次请求时读取同一对象）。 */
+export function createMutableProviderHeaders(
+  baseUrl: string,
+  initialSessionId: string
+): { headers: Record<string, string>; setSessionId: (sessionId: string) => void } {
+  const headers = buildOpenAICompatibleHeaders(baseUrl, initialSessionId)
+  return {
+    headers,
+    setSessionId(sessionId: string): void {
+      const next = buildOpenAICompatibleHeaders(baseUrl, sessionId)
+      for (const key of Object.keys(headers)) delete headers[key]
+      Object.assign(headers, next)
+    }
+  }
+}
+
 function parseContextWindowEnv(raw: string | undefined): number | undefined {
   if (raw === undefined || raw.trim() === '') return undefined
   return parsePositiveInteger(raw.trim(), 'KERN_CONTEXT_WINDOW')
@@ -244,7 +270,10 @@ async function resolveModelContextWindow(
 
 async function listModels(baseUrl: string, apiKey: string): Promise<number> {
   const root = baseUrl.replace(/\/+$/, '')
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...buildOpenAICompatibleHeaders(baseUrl, randomUUID())
+  }
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`
 
   try {
@@ -450,10 +479,14 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     }
   }
 
+  const providerHeaderState = createMutableProviderHeaders(
+    baseUrl,
+    resolvedSessionManager.header.id
+  )
   const providerConfig = {
     baseUrl,
     apiKey,
-    headers: buildOpenAICompatibleHeaders(baseUrl, resolvedSessionManager.header.id)
+    headers: providerHeaderState.headers
   }
   const provider = openaiCompatibleProvider(providerConfig)
   const models = createModels([provider])
@@ -486,19 +519,25 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         }
       : undefined
 
+  let sessionRef: AgentSession | undefined
   const session = new AgentSession({
     cwd,
     model,
-    streamFn: (streamModel, context, options) =>
-      models.stream(
+    streamFn: (streamModel, context, options) => {
+      providerHeaderState.setSessionId(
+        sessionRef?.sessionManager.header.id ?? resolvedSessionManager.header.id
+      )
+      return models.stream(
         streamModel,
         context,
-        reasoningEffort === undefined ? options : { ...options, reasoningEffort }
-      ),
+        applyDefaultReasoningEffort(options, reasoningEffort)
+      )
+    },
     sessionManager: resolvedSessionManager,
     tools: extensionRunner ? [...createTools(cwd), ...extensionRunner.getTools()] : undefined,
     agentOptions: beforeToolCall ? { beforeToolCall } : undefined
   })
+  sessionRef = session
 
   const unsubscribeTurns = session.subscribe((event) => {
     if (event.type === 'turn_start') turnCount += 1

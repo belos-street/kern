@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fauxModel, fauxProvider, type Context, type FauxResponse } from '@kern/ai'
+import {
+  fauxModel,
+  fauxProvider,
+  type Context,
+  type FauxResponse,
+  type StreamOptions
+} from '@kern/ai'
 import type { AgentMessage } from '@kern/agent'
 import { AgentSession, createAgentSession } from './agent-session.ts'
 import { SessionManager } from './session-manager.ts'
@@ -23,15 +29,21 @@ afterEach(() => {
 
 const model = fauxModel()
 
-function createProvider(responses: FauxResponse[], requests?: Context[]) {
+function createProvider(
+  responses: FauxResponse[],
+  requests?: Context[],
+  optionsLog?: StreamOptions[]
+) {
   const provider = fauxProvider({
     responses,
     onRequest: (_model, context) => {
       requests?.push(context)
     }
   })
-  return (streamModel: typeof model, context: Context, options?: { signal?: AbortSignal }) =>
-    provider.stream(streamModel, context, options)
+  return (streamModel: typeof model, context: Context, options?: StreamOptions) => {
+    if (optionsLog) optionsLog.push(options ?? {})
+    return provider.stream(streamModel, context, options)
+  }
 }
 
 describe('AgentSession', () => {
@@ -148,6 +160,7 @@ describe('AgentSession', () => {
     const cwd = join(dir, 'project')
     const sessionDir = join(dir, 'sessions')
     const requests: Context[] = []
+    const optionLog: StreamOptions[] = []
     const session = new AgentSession({
       cwd,
       model,
@@ -158,7 +171,8 @@ describe('AgentSession', () => {
           { content: [{ type: 'text', text: 'first answer' }] },
           { content: [{ type: 'text', text: 'SUMMARY-TEXT' }] }
         ],
-        requests
+        requests,
+        optionLog
       )
     })
     await session.prompt('hello')
@@ -169,8 +183,9 @@ describe('AgentSession', () => {
     expect(result.firstKeptEntryId).toBeNull()
     expect(result.tokensBefore).toBeGreaterThan(0)
 
-    // 第二次请求是摘要请求：不带 tools，只有一条 user transcript
+    // 第二次请求是摘要请求：不带 tools，只有一条 user transcript，且显式关闭思考
     expect(requests).toHaveLength(2)
+    expect(optionLog[1]).toMatchObject({ maxTokens: 2048, reasoningEffort: 'off' })
     expect(requests[1]?.tools).toBeUndefined()
     expect(requests[1]?.messages).toHaveLength(1)
     expect(requests[1]?.messages[0]).toMatchObject({ role: 'user' })

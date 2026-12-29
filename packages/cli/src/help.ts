@@ -45,6 +45,7 @@ Options:
 Environment:
   .env / .env.local         Loaded automatically (shell env vars take precedence)
   OPENAI_API_KEY / OPENCODE_API_KEY / KERN_API_KEY
+  KERN_DISABLE_ENV_FILES=1  Skip loading .env / .env.local (tests / isolated runs)
   OPENAI_BASE_URL / KERN_BASE_URL
   KERN_MODEL / DEFAULT_MODEL
   KERN_CONTEXT_WINDOW       Override model context window (tokens; --context-window takes precedence)
