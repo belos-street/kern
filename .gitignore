@@ -42,3 +42,9 @@ tmp/
 
 # Finder (MacOS) folder config
 .DS_Store
+
+# eval run artifacts
+evals/results/
+
+# eval fixture exceptions
+!evals/tasks/**/workspace/.env

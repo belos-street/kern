@@ -9,12 +9,15 @@
   "scripts": {
     "cli": "bun run packages/cli/src/cli.ts",
     "dev": "bun run packages/cli/src/cli.ts",
-    "test": "bun test packages",
+    "test": "bun test packages evals/runner",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint packages",
-    "format": "oxfmt --write packages",
-    "format:check": "oxfmt --check packages",
-    "check": "bun run typecheck && bun run lint && bun run format:check && bun run test"
+    "lint": "oxlint packages evals",
+    "format": "oxfmt --write packages evals",
+    "format:check": "oxfmt --check packages evals",
+    "eval": "bun run evals/runner/run.ts",
+    "eval:quick": "bun run evals/runner/run.ts --quick",
+    "eval:validate": "bun run evals/runner/run.ts --validate",
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run eval:validate"
   },
   "devDependencies": {
     "@types/bun": "latest",

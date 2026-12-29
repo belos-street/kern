@@ -17,5 +17,14 @@
   "tabWidth": 2,
   "trailingComma": "none",
   "useTabs": false,
-  "ignorePatterns": ["node_modules", "dist", "build", "coverage", ".kern", "**/*.md"]
+  "ignorePatterns": [
+    "node_modules",
+    "dist",
+    "build",
+    "coverage",
+    ".kern",
+    "**/*.md",
+    "evals/tasks/**/workspace",
+    "evals/results"
+  ]
 }

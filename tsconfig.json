@@ -34,6 +34,12 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["packages", "docs/teaching/examples"],
+  "include": [
+    "packages",
+    "docs/teaching/examples",
+    "evals/runner/**/*.ts",
+    "evals/mocks/**/*.ts",
+    "evals/tasks/**/verify.ts"
+  ],
   "exclude": ["node_modules"]
 }

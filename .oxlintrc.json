@@ -19,5 +19,13 @@
     "no-await-in-loop": "off",
     "no-underscore-dangle": "off"
   },
-  "ignorePatterns": ["node_modules", "dist", "build", "coverage", ".kern"]
+  "ignorePatterns": [
+    "node_modules",
+    "dist",
+    "build",
+    "coverage",
+    ".kern",
+    "evals/tasks/**/workspace",
+    "evals/results"
+  ]
 }
