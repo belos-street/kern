@@ -2,7 +2,8 @@
 
 > 定位：按「要做什么 → 对应详细文档 → 当前状态 / 缺口」汇总后续升级计划。
 > 三条铁律、扩展挂点对照与里程碑总表见 [README.md](./README.md)；每个复杂变更动工前仍按 `spec-first` 在 `docs/changes/<change-id>/` 写三层文档。
-> 最近更新：2026-12-27（当前基线：246 条测试通过）。
+> 最近更新：2026-12-29（当前基线：282 条测试通过）。
+> **协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点；明确不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider。
 
 ## 一、当前基线（已完成）
 
@@ -11,7 +12,8 @@
 - **CLI 启动选项**：`--local`、`--reasoning-effort` / `KERN_REASONING_EFFORT`、`--context-window` / 本地 LM Studio 上下文自动探测、`-v` / `-tui`、彩色 `--help`。
 - **最小扩展运行时**：`cli` 的 `ExtensionRunner` 已支持 `registerTool`、`onBeforeToolCall`、`setStatus`、`/plugins` `/tools` 面板；项目内 `.kern/extensions/*.ts` **默认不自动加载**，需显式 `--trust-project-extensions`（或显式 `--extension`）。
 - **P0 安全与可复现性修复**：测试子进程环境已隔离宿主 `NO_COLOR` / `FORCE_COLOR` / `TERM` / `CI` 与 `KERN_*` / `OPENAI_*` / `LOCAL_*` 变量；`AgentSession` 的 `convertToLlm` 统一过滤不可回放的 `error` / `aborted` / 空助手消息，不再依赖单个 Provider 兜底；Usage 统一为 `input = 非缓存输入`（修复缓存 token 双计）；`/new` 改为切换新会话文件，避免旧 leaf 复活。
-- **测试与工程**：`bun run check`（typecheck + lint + format:check + test）246 pass / 0 fail；真实 PTY 验收流程已建立。
+- **M5b compaction / 会话分支**：SessionEntry v2（message / compaction / custom / reserved / opaque unknown）；`buildMessages` 摘要重建；空闲自动压缩（75% 窗口阈值 + 固定开销守卫）与手动 `/compact`；`/fork` `/branch` `/tree`；`SessionManager.fork/list/getCustomEntries`；空闲重建 `reloadContextFromSession`；压缩互斥/可中止/120s 超时（D16）。
+- **测试与工程**：`bun run check`（typecheck + lint + format:check + test）282 pass / 0 fail；真实 PTY 验收流程已建立。
 
 ## 二、后续功能优先级（2026-12-27 定）
 
@@ -20,13 +22,13 @@
 | 优先级 | 功能 | 对应文档 | 状态 / 说明 |
 | --- | --- | --- | --- |
 | **P0** | 测试环境隔离、扩展信任边界（默认关闭项目自动加载）、失败助手消息统一过滤、Usage 语义去重、`/new` 新会话切换 | 本文「一、当前基线」、[architecture.md](../architecture.md) | **已完成**，先保证测试可复现、上下文统计正确与运行安全 |
-| **P1** | **Anthropic Messages Provider**（第二 Provider，验证事件协议与 `Models` 中立性） | [more-features.md](./more-features.md) 第四节 | **下一步先做**；同步补 Provider 契约测试 |
-| **P1** | **M5b compaction + 会话分支**（`/compact`、`/fork`、`/branch`、`/tree`） | [session-compaction.md](./session-compaction.md) | 主线第二项；验证 `transformContext` 与 JSONL 树字段 |
-| **P2** | M4a `--continue` + 向上查找 `AGENTS.md` 注入（token footer 已完成） | [session-compaction.md](./session-compaction.md) 第五节、[README.md](./README.md) M4a | 主线后或穿插的小改动；`AGENTS.md` 注入需先补详细设计 |
+| **P1** | **M5b compaction + 会话分支**（`/compact`、`/fork`、`/branch`、`/tree`） | [session-compaction.md](./session-compaction.md)、[changes/20261229-m5b-compaction-branch](../changes/20261229-m5b-compaction-branch/proposal.md) | **已完成（D16）**；SessionEntry v2、空闲压缩、分支命令、fork/list/custom |
+| **P2** | M4a `--continue` + 向上查找 `AGENTS.md` 注入（token footer 已完成） | [session-compaction.md](./session-compaction.md) 第五节、[README.md](./README.md) M4a | **下一步**；`--continue` 复用 `SessionManager.list(cwd)`，`AGENTS.md` 注入需先补详细设计 |
 | **P3** | M4b 完整 `ExtensionAPI`、审批 / `.env` 保护 / Git 快照示例 | [plugin-system.md](./plugin-system.md)、[more-features.md](./more-features.md) 第二节 | **冻结 / 可选**；Git 快照需先补详细设计 |
 | **P3** | M4c `@kern/tools`、Skills、Prompt Templates | [more-features.md](./more-features.md) 第一、三节 | **冻结 / 可选** |
 | **P3** | M6 MCP 客户端、M7 RPC / SDK | [more-features.md](./more-features.md) 第五、六节 | **冻结 / 可选** |
 | **P3** | TUI 斜杠补全、Markdown 渲染、运行时 `/model` | [tui.md](./tui.md) | **冻结 / 可选**；核心 TUI 已够用，不做精致度扩张 |
+| **不做** | Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider | [more-features.md](./more-features.md) 第四节（历史方案，已废弃） | **明确非目标（D15）**；只支持 OpenAI Chat Completions 兼容端点，其它模型经兼容网关接入 |
 
 ## 三、后续功能大纲
 
@@ -84,21 +86,21 @@
 - **对应文档**：
   - [session-compaction.md](./session-compaction.md) 全文（最完整的设计文档，含验收测试清单）。
   - [README.md](./README.md) 第四节 M5b。
-- **当前状态**：会话格式已有 `id/parentId` 树与 `SessionManager` 的 `setLeaf` / `getBranch` / `buildMessages`；CLI 尚未暴露压缩与分支导航，**待做**。
-- **内核影响**：0 改 `@kern/agent`，用现有 `transformContext` 注入压缩上下文。
+- **当前状态**：**已完成（2026-12-29，D16）**：SessionEntry v2、`buildMessages` 压缩重建、自动/手动 `/compact`、`/fork` `/branch` `/tree`、`SessionManager.fork/list/getCustomEntries`；未做 `--continue` CLI 参数（P2 M4a）、ExtensionAPI `appendEntry` 接线（P3 M4b）、leaf 持久化指针、飞行中压缩。
+- **内核影响**：0 改 `@kern/agent` / `@kern/ai`；压缩通过 `Agent.state.messages` 重建，摘要请求复用 `streamFn`。
 - **验收方向**：多次 compaction 后 `buildMessages` 正确；重开会话结果一致；`CustomEntry` 不进入模型消息；旧分支字节不变。
 
-### 5. M6 MCP 客户端与 Anthropic Provider
+### 5. M6 MCP 客户端（P3 冻结）
 
 - **要新增的功能**：
   - `@kern/mcp`（或 builtin extension）：stdio NDJSON JSON-RPC 2.0，`initialize` → `tools/list` → `tools/call`；远端工具包装成普通 `AgentTool`，会话结束清理子进程。
-  - `packages/ai/src/providers/anthropic.ts`：Anthropic Messages SSE 事件映射到现有 `AssistantMessageEvent`，处理 `tool_use` / `tool_result` 的 content block 协议差异。
 - **对应文档**：
-  - [more-features.md](./more-features.md) 第四节（Anthropic Provider）、第五节（MCP 客户端插件）。
+  - [more-features.md](./more-features.md) 第五节（MCP 客户端插件）。
   - [README.md](./README.md) 第四节 M6。
 - **当前状态**：**待开始**；现有 Provider 只有 OpenAI-compatible 与 faux。
-- **内核影响**：MCP 对循环只是多了一批普通工具；Anthropic 只新增 `ai` Provider 文件，不改已有事件类型。
-- **验收方向**：接入真实本地 MCP server 可调用其工具；Anthropic 跑通工具调用回路。
+- **内核影响**：MCP 对循环只是多了一批普通工具，不改 `agent` / `ai`。
+- **验收方向**：接入真实本地 MCP server 可调用其工具。
+- **明确不做**：Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider（D15，见 [more-features.md](./more-features.md) 第四节历史方案）。
 
 ### 6. M7 RPC 模式与观测导出
 
@@ -126,8 +128,8 @@
 | [README.md](./README.md) | 升级路线总览：三条铁律、挂点对照表、里程碑总表、明确不做 | 总索引（部分里程碑描述待随进度刷新） |
 | [tui.md](./tui.md) | TUI 技术选型、交互设计、状态栏、分阶段 T0~T7 与 dogfood 复盘 | 核心已完成 |
 | [plugin-system.md](./plugin-system.md) | 插件 / 扩展系统完整设计（目标 API 与当前最小版有差异） | 设计已写，部分实现待补 |
-| [session-compaction.md](./session-compaction.md) | 会话树、`SessionEntry` 扩展、compaction 算法、`--continue` / fork / branch | 设计已写，待实现 |
-| [more-features.md](./more-features.md) | `@kern/tools`、审批与安全扩展、Skills / Prompt Templates、Anthropic、MCP、RPC | 设计已写，待实现 |
+| [session-compaction.md](./session-compaction.md) | 会话树、`SessionEntry` 扩展、compaction 算法、`--continue` / fork / branch | M5b 已实现；`--continue` 待 P2 |
+| [more-features.md](./more-features.md) | `@kern/tools`、审批与安全扩展、Skills / Prompt Templates、MCP、RPC；§4 Anthropic 为已废弃历史方案 | 设计已写，待实现 |
 | [../changes/README.md](../changes/README.md) | change-id 目录归档约定与 spec-first 三层文档模板入口 | 流程约定 |
 
 ## 五、待补详细设计的缺口
@@ -139,18 +141,19 @@
 
 ## 六、建议推进顺序
 
-1. **P1 学习主线（先做）**：
-   - **Anthropic Messages Provider**：先补 Provider 契约测试与消息转换边界，验证事件协议不绑死 OpenAI-compatible。
-   - **M5b compaction + 会话分支**：按 [session-compaction.md](./session-compaction.md) 实现压缩、`/compact`、`/fork`、`/branch`、`/tree`。
-2. **P2 日常小项（主线完成后或穿插）**：
-   - M4a `--continue` 与 `AGENTS.md` 注入（先补 `AGENTS.md` 注入的详细设计）。
+1. **P1 学习主线（已完成）**：
+   - **M5b compaction + 会话分支**：已按 [session-compaction.md](./session-compaction.md) 与 change 归档实现并测试（282 pass）。
+2. **P2 日常小项（下一步）**：
+   - M4a `--continue`（复用 `SessionManager.list(cwd)`）与 `AGENTS.md` 向上查找注入（先补 `AGENTS.md` 注入的详细设计）。
 3. **P3 冻结 / 可选（暂不排期）**：
    - M4b 完整 `ExtensionAPI` 与审批 / `.env` 保护 / Git 快照示例。
    - M4c `@kern/tools`、Skills、Prompt Templates。
    - M6 MCP 客户端；M7 RPC / SDK。
    - TUI 斜杠补全、Markdown 渲染、运行时 `/model`。
+4. **明确不做**：
+   - Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider（D15）；需要时通过 OpenAI Chat Completions 兼容网关接入。
 
-> 只有 P1 两项完成并验收后，才从 P3 中重新挑选下一项；避免同时铺开多条外围支线。
+> P1 已完成；先做 P2 的 M4a，再从 P3 中重新挑选下一项，避免同时铺开多条外围支线。
 
 ## 七、推进与维护约定
 

@@ -88,3 +88,15 @@
 - **结论**：项目当前无网页/教学 HTML 视觉设计需求，从 `.agents/skills/` 删除 `frontend-design`，并同步 `.grimoire.json`、`AGENTS.md` 技能索引与 `README.md` 说明。
 - **理由**：保持技能索引指向真实存在的文件，减少与 coding agent CLI 无关的 skill 上下文占用；`belos-street` 的代码/文档写作规范仍保留。
 - **日期**：2026-12-27
+
+## D15 · 明确不内置 Anthropic Messages 等其它原生协议 Provider
+
+- **结论**：项目只支持 **OpenAI Chat Completions 兼容端点**，不内置 Anthropic Messages Provider，也不做 OpenAI Responses / Gemini 等其它原生协议适配；需要时统一通过兼容网关或翻译层接入（如 OpenCode Go 的 `/inference/go/openai/v1/chat/completions` 可为 Go 目录下所有文本模型提供 Chat Completions 入口）。原 P1「Anthropic Provider」取消，P1 主线只保留 M5b compaction + 会话分支。
+- **理由**：项目定位是极简学习内核，OpenAI Chat Completions 已是本地模型与主流网关的事实通用入口，一个适配器足以覆盖当前使用场景；多协议适配（Anthropic 的 tool_result 分组、thinking signature 回放、顶层 system 等）会显著扩大 `@kern/ai` 维护面，收益与学习主线不匹配。代价是失去「用第二原生 Provider 验证事件协议中立性」的验收方式，此项不再作为目标。
+- **日期**：2026-12-29
+
+## D16 · M5b 采用空闲压缩 + SessionEntry v2 + 保留区安全边界
+
+- **结论**：`SESSION_VERSION` 升到 2，新增 `compaction` / `custom` 生产 entry 与 reserved 类型，未知 type 保留为 opaque entry；`buildMessages` 在最后一个 compaction 后注入「前情摘要」user 消息并拼接安全保留区与后续消息。压缩只在 Agent 空闲时触发（`prompt()` 开头自动一次或手动 `/compact`），摘要请求用 `renderTranscriptForSummary` 渲染纯文本（工具输出 2k 字符、总预算窗口 25% 与 24k 字符取小）、不带 tools、`maxTokens: 2048`、失败不写任何状态；保留边界必须在 `user` / `assistant` 消息上且不早于上次 compaction。`/fork` 复制 active branch 全部 entry 到新文件，`/branch` 只在内存切换 leaf，`/tree` 展示 8 位 id。`--continue`、ExtensionAPI 接线与 leaf 持久化留待 P2/P3。
+- **理由**：空闲替换避免飞行中热替换状态竞态；复用 `Agent.state.messages` setter 与 `streamFn` 保持 `@kern/agent` / `@kern/ai` 零改动；纯文本摘要输入规避孤儿 `toolResult` 与巨型工具输出超窗；全 entry fork 保证 compaction 引用与插件数据不断链。
+- **日期**：2026-12-29

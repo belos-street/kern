@@ -2,7 +2,7 @@
 
 > 定位：本文是 `docs/upgrade/` 的总索引，回答「后续能加什么、按什么顺序加、怎么加才不把 `ai` / `agent` 内核搞脏」。
 > 按功能清单、对应文档、当前状态与缺口整理的总大纲见 [outline.md](./outline.md)。
-> **当前优先级（2026-12-27）**：P1 学习主线为 **Anthropic Provider → M5b compaction / 会话分支**；M4a 小项随后，其余 M4b 扩展完善 / M4c 工具与 Skills / M6 MCP / M7 RPC / TUI 打磨**冻结为可选**，详见大纲第二节。当前已完成：M5a 核心 TUI、最小 `ExtensionRunner`、启动时模型/思考档位配置、P0 安全与测试隔离修复。
+> **当前优先级（2026-12-29）**：**P1 M5b compaction / 会话分支已完成**；下一步为 P2 M4a（`--continue` + `AGENTS.md` 向上查找注入）；其余 M4b 扩展完善 / M4c 工具与 Skills / M6 MCP / M7 RPC / TUI 打磨**冻结为可选**，详见大纲第二节。**协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点，明确不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider。当前已完成：M5a 核心 TUI、M5b compaction/分支、最小 `ExtensionRunner`、启动时模型/思考档位配置、P0 安全与测试隔离修复。
 > 原则继承自 PI：**核心小、扩展放外层、harness（`cli`）是能力组装地**。旧 v0.1 那种「内核里建插件注册表 + 钩子洋葱」的方案**不采用**（归档参考：`archive/v0.1-draft`）。
 
 ## 一、三条铁律（改任何新功能前先过）
@@ -45,11 +45,11 @@
 | 插件 / 扩展系统 | [plugin-system.md](./plugin-system.md) | 在 `cli` 实现 `ExtensionRunner`，加载 TS 模块（`pi.registerTool` / `pi.on` / `pi.registerCommand`），由 Runner 把多插件 handler 聚合成传给 `Agent` 的几个函数回调 | **0 改动** |
 | TUI 与交互模式 | [tui.md](./tui.md) | 新建 `@kern/tui` 包做渲染原语；`cli` 增加 `interactive` 模式消费 `AgentEvent` 与键位；支持 Esc 中断与 steering | **0 改动** |
 | 会话分支与 Compaction | [session-compaction.md](./session-compaction.md) | 扩展 `SessionEntry`（compaction / branch_summary / model_change）；重建上下文 + `transformContext` 注入压缩结果 | **0 改动**（现有 `transformContext` 足够） |
-| 其它常用功能 | [more-features.md](./more-features.md) | 扩展工具包、MCP、审批插件、skills、prompt templates、第二 Provider、RPC、统计等 | 基本全在包外层 |
+| 其它常用功能 | [more-features.md](./more-features.md) | 扩展工具包、MCP、审批插件、skills、prompt templates、RPC、统计等（§4 原生 Anthropic Provider 已废弃，D15） | 基本全在包外层 |
 
 ## 四、建议演进顺序（里程碑）
 
-当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准：**P1 先做 Anthropic Provider → M5b compaction/分支**；M4a 随后；M4b / M4c / M6b MCP / M7 冻结为可选。下表按历史里程碑整理功能与验收标准，并标注当前状态：
+当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准：**P1 M5b compaction/分支已完成**；下一步 P2 M4a；M4b / M4c / M6 MCP / M7 冻结为可选；原生 Anthropic 等其它协议 Provider 明确不做（D15）。下表按历史里程碑整理功能与验收标准，并标注当前状态：
 
 | 里程碑 | 优先级 / 状态 | 主题 | 交付物 | 验收标准 |
 | --- | --- | --- | --- | --- |
@@ -57,8 +57,8 @@
 | M4b | P3 冻结（最小 `ExtensionRunner` 已完成） | 插件系统 | 完整 `ExtensionRunner` + 3 个内置扩展示例（审批、`.env` 保护、Git 快照） | 不开启插件时 `agent` 行为不变；删掉一个插件包程序照常运行 |
 | M4c | P3 冻结 | 工具扩展 + Skills | 新包 `@kern/tools`（grep/glob/ls）+ skills 发现与 `/skill:name` | 只用 `read` 就能按技能描述加载 `SKILL.md` 并完成任务 |
 | M5a | **已完成** | TUI / REPL | `@kern/tui`（React Ink）+ `interactive` 模式 + 启动选择器 | 流式打字不闪屏、工具调用有折叠摘要、Esc 能中断、运行中输入能 steer |
-| M5b | **P1 主线** | Compaction + 分支 | compaction entry 自动/手动压缩；`/compact`、`/fork`、`/branch`、`/tree` | 长会话压缩后模型仍记得前文关键结论；`buildMessages` 正确跳过被压缩段 |
-| M6a | **P1 主线** | 第二 Provider | Anthropic Messages Provider（先补 Provider 契约测试） | Anthropic 跑通工具回路，验证事件协议与 `Models` 中立性 |
+| M5b | **已完成（D16）** | Compaction + 分支 | compaction entry 自动/手动压缩；`/compact`、`/fork`、`/branch`、`/tree`；SessionEntry v2、fork/list/custom | 长会话压缩后模型仍记得前文关键结论；`buildMessages` 正确跳过被压缩段 |
+| M6a | **明确不做（D15）** | 第二协议 Provider | 不内置 Anthropic Messages / OpenAI Responses / Gemini 原生协议；统一走 OpenAI Chat Completions 兼容端点/网关 | — |
 | M6b | P3 冻结 | MCP | `@kern/mcp` 插件（stdio 优先） | 接入一个真实本地 MCP server（如 filesystem）可调其工具 |
 | M7（可选） | P3 冻结 | RPC / SDK 打磨 | `--mode rpc`（stdin/stdout JSONL 协议）+ 导出入口整理 | 另一个脚本用管道驱动 Kern 完成两轮 prompt |
 
@@ -70,3 +70,4 @@
 - **不做内置 plan mode**：同样留给扩展通过工具和 system prompt 段实现。
 - **不做 OAuth / 订阅登录 / 40 家模型目录**：学习版专注协议与循环本身，认证走 API Key 环境变量。
 - **不把权限沙箱硬编码进工具**：PI 官方哲学是「工具默认拥有进程权限，安全边界靠容器/沙箱或审批扩展」；我们在 `beforeToolCall` 提供审批扩展即可，不污染工具实现。
+- **不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider**：`@kern/ai` 只维护 OpenAI Chat Completions 兼容适配器（D15）。需要调用其它协议的模型时，通过支持 Chat Completions 的兼容网关或翻译层接入（如 OpenCode Go 的 `/inference/go/openai/v1/chat/completions`）。

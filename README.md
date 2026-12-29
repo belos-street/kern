@@ -2,7 +2,7 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：当前版本已实现（246 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
+> 状态：当前版本已实现（282 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、上下文压缩与会话分支（`/compact` `/fork` `/branch` `/tree`）、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
@@ -28,7 +28,8 @@
 | `@kern/agent` | `src/types.ts` | `AgentMessage`、`AgentTool`、`AgentEvent`、`AgentLoopConfig`、hooks |
 | | `src/agent-loop.ts` | `runAgentLoop` / `runAgentLoopContinue`：turn 循环、队列、并行/串行工具执行 |
 | | `src/agent.ts` | `Agent`：状态、`subscribe`、`prompt` / `continue` / `steer` / `followUp` / `abort` |
-| `@kern/cli` | `src/session-manager.ts` | JSONL + `id/parentId` 会话树、恢复与单分支追加 |
+| `@kern/cli` | `src/session-manager.ts` | JSONL v2 + `id/parentId` 会话树：message / compaction / custom / opaque unknown、恢复、fork、list |
+| | `src/compaction.ts` | 压缩摘要纯函数：token 粗估、transcript 渲染（预算/截断）、摘要消息与 prompt |
 | | `src/tools/*` | `read` / `write` / `edit` / `bash` 内置工具 |
 | | `src/system-prompt.ts` | 基础规则 + 工具清单 + cwd + `AGENTS.md` |
 | | `src/agent-session.ts` | `AgentSession`：Agent + 持久化 + 工具 + prompt |
@@ -136,12 +137,13 @@ kern --json "<prompt>"      JSON 模式：每个 AgentEvent 一行 JSON
 会话文件位置：`~/.kern/sessions/<encoded-cwd>/<timestamp>_<session-id>.jsonl`，可用 `KERN_SESSION_DIR` 覆盖根目录。每次不带 `--session` 的 `-p` 都是新会话；多轮对话可在 TUI 内连续输入，或用 `--session <file>` 跨次恢复。
 
 ```jsonl
-{"type":"session","version":1,"id":"uuid","timestamp":"2026-12-25T06:00:00.000Z","cwd":"/path/to/project"}
+{"type":"session","version":2,"id":"uuid","timestamp":"2026-12-25T06:00:00.000Z","cwd":"/path/to/project"}
 {"type":"message","id":"a1b2c3d4","parentId":null,"timestamp":"...","message":{"role":"user","content":[{"type":"text","text":"hi"}],"timestamp":1}}
 {"type":"message","id":"e5f6g7h8","parentId":"a1b2c3d4","timestamp":"...","message":{"role":"assistant",...}}
+{"type":"compaction","id":"c3d4e5f6","parentId":"e5f6g7h8","timestamp":"...","summary":"...","firstKeptEntryId":"a1b2c3d4","tokensBefore":1234}
 ```
 
-字段按 PI 的树形协议（`id` / `parentId`）设计，当前版本只实现单分支追加与恢复；分支 / fork / compaction 见路线图。
+字段按 PI 的树形协议（`id` / `parentId`）设计。`version: 2` 支持 `message` / `compaction` / `custom` 与未知 opaque entry（兼容读 v1）；旧版 CLI 无法读 v2。`/fork` 复制当前分支到新文件（`parentSession` 记录来源），`/branch` 的 leaf 切换只在内存（退出重开会回到文件末尾），`/compact` 生成摘要并在上下文重建时替代被压缩区间。
 
 **退出码约定**：`0` 正常完成；`1` 模型 / 请求错误；`2` 达到 `--max-turns` 上限安全停止（非报错）；`130` 用户按 `Ctrl+C` 优雅中断（第一次 Ctrl+C 触发 `abort()` 停掉模型流与 bash 子进程并保留已生成会话，再按一次强制退出）。
 
@@ -180,6 +182,10 @@ bun run cli -i \
 | `Tab` 或 `/thinking` | 循环切换思考显示：`auto`（生成时展开/完折叠）→ `expand`（全展开）→ `hide`（隐藏） |
 | `/plugins` / `/tools` | 弹出面板查看已加载扩展（含注册的工具）与当前可用工具 |
 | `/new` | 开启新会话：清空上下文并切换新的会话文件（旧会话文件保留） |
+| `/compact` | 空闲时把当前上下文压缩为摘要（保留安全边界内的最近消息；失败不改变会话） |
+| `/fork` | 复制当前分支全部 entry 到新会话文件并继续 |
+| `/branch <entryId>` | 切到历史节点继续（entryId 见 `/tree`；仅内存 leaf，退出重开会回到文件末尾） |
+| `/tree` | 查看会话树：`●` 当前分支 / `○` 其他分支、8 位 entry id 与摘要 |
 | `/help` / `/exit` | 查看帮助 / 退出 TUI |
 | `Ctrl+C` | 运行中：中断当前任务；空闲时：退出 TUI |
 
@@ -251,7 +257,7 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 | system prompt 分段与工具声明写入 transcript（`sections` / `toolsAdded` / `toolsRemoved`） | `{ systemPrompt, messages, tools }` 独立字段，请求时组装 |
 | `pi-tui`、交互模式 | 基于 React Ink 的极简 TUI（思考折叠、工具卡片、双行状态栏、steer、Esc 中断、斜杠命令） |
 | extensions / skills / prompt templates / themes / packages | 最小扩展运行时（`registerTool` / `onBeforeToolCall` / `setStatus`）；skills/themes/packages 未含 |
-| compaction / branch_summary / context_edit / fork / RPC | session 格式预留树字段，仅单分支追加与恢复 |
+| compaction / branch_summary / context_edit / fork / RPC | 已实现空闲 compaction + `/compact`（JSONL v2）、`/fork` `/branch` `/tree`；`model_change` / `branch_summary` / `label` 仅 reserved，`--continue` 与飞行中压缩未做 |
 | pi-schema（完整 JSON Schema 校验与类型转换） | 手写 JSON Schema 子集校验，严格类型不做转换 |
 | thinking level / max tokens 等模型能力矩阵 | 仅透传 `maxTokens` / `temperature` |
 
@@ -270,7 +276,7 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 
 ```bash
 bun run check        # typecheck + lint + format:check + test
-bun test packages    # 246 条测试（含 TUI 组件与交互控制器测试）
+bun test packages    # 282 条测试（含 TUI 组件、交互控制器与 compaction/分支测试）
 bun run typecheck
 bun run lint
 bun run format
@@ -306,9 +312,11 @@ kern/
 
 - **M4**：`--continue` 会话恢复、插件系统 `ExtensionRunner`（宿主在 `cli`，内核 0 改动）+ 审批 / `.env` 保护扩展、`@kern/tools` 可选工具包与 Skills 渐进加载
 - ~~**M5a（已实现）**~~：新包 `@kern/tui` 基于 React Ink 的交互 TUI（依赖隔离、思考折叠、双行状态栏）+ 最小 `ExtensionRunner`（已用 dogfooding 方式完成，见 `docs/upgrade/tui.md` 第八节复盘）
-- **M5b（下一步）**：compaction 上下文压缩与会话树分支 / `--continue`、`ExtensionRunner` 生命周期事件扩展与热加载、`skills` 渐进加载
-- **M6**：MCP 客户端插件、Anthropic Messages 第二 Provider（验证 `Models` 与事件协议中立性）
+- ~~**M5b（已完成）**~~：compaction 上下文压缩（`/compact` + 自动阈值）与会话树分支（`/fork` `/branch` `/tree`）；`--continue` 仍属 P2 M4a
+- **M6**：MCP 客户端插件（P3 冻结可选）
 - **M7**：RPC 模式与更完整的 SDK 导出、system prompt 写入 transcript
+
+> **协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点；明确不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider，其它模型通过兼容网关或翻译层接入。
 
 ## 致谢
 

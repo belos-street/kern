@@ -50,9 +50,11 @@ PI 的 skill 设计非常优雅，**完全不靠插件 API 也能做**：
 - `.kern/prompts/<name>.md` 里存常用模板（如 `review.md` 写「审查以下改动的边界问题：\n$ARGUMENTS」）；
 - 用户输入 `/review 只看安全` 时在 `session.prompt()` 前做字符串替换展开成 user 文本。只改 `cli` 的输入预处理函数。
 
-## 4. 第二 Provider：Anthropic Messages（验证协议中立性）
+## 4. ~~第二 Provider：Anthropic Messages~~（2026-12-29 明确不做，保留为历史方案参考）
 
-> **状态（2026-12-27）**：本节目前是提纲，正式动工前需按 spec-first 写 change 文档，至少补齐：thinking signature 回放策略、`reasoningEffort` 的 Provider 中立性、`tool_result` 分组规则、完整 SSE 错误与 `stop_reason`、usage 归一化、`max_tokens` / 鉴权配置、Provider 契约测试清单。
+> **决定（D15）**：不做 Anthropic Messages Provider，也不做 OpenAI Responses / Gemini 等其它原生协议适配；`@kern/ai` 只维护 OpenAI Chat Completions 兼容适配器，其它协议的模型通过兼容网关/翻译层接入（例如 OpenCode Go 的 `/inference/go/openai/v1/chat/completions`）。以下旧方案仅作历史记录，不再排期。
+>
+> **状态（2026-12-27 历史注记）**：本节当时为提纲，正式动工前需按 spec-first 写 change 文档，至少补齐：thinking signature 回放策略、`reasoningEffort` 的 Provider 中立性、`tool_result` 分组规则、完整 SSE 错误与 `stop_reason`、usage 归一化、`max_tokens` / 鉴权配置、Provider 契约测试清单。
 
 - **位置**：`packages/ai/src/providers/anthropic.ts`（`packages/ai` 的新增文件，不改已有类型）。
 - **映射关系**（正好检验 `AssistantMessageEvent` 设计得好不好）：
@@ -87,11 +89,11 @@ PI 的 skill 设计非常优雅，**完全不靠插件 API 也能做**：
 
 ## 7. 优先级建议汇总（一图流决策）
 
-> **注（2026-12-27）**：以下「第一批~第四批」是早期候选草案，当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准（P1：Anthropic Provider → M5b compaction/分支；其余冻结/可选）。
+> **注（2026-12-29）**：以下「第一批~第四批」是早期候选草案，当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准（P1：M5b compaction/分支；其余冻结/可选；原生 Anthropic 等协议 Provider 明确不做，见 D15）。
 
 按「花小力气立刻提升可用性 → 打通插件底座 → 做交互与上下文管理 → 验证生态扩展」推进：
 
 1. **第一批（小改动、高回报）**：`--continue` 找最近会话、父目录链 `AGENTS.md` 收集、stderr token 统计 footer、`@kern/tools` 里的 `grep` + `glob`（有 Bun.Glob 几行搞定）。
 2. **第二批（架构精华）**：`ExtensionRunner` 插件系统（含审批插件、`.env` 保护插件）+ Skills 加载器（渐进披露，纯 prompt + read 实现）。
 3. **第三批（体验跃迁）**：极简 TUI / 交互 REPL（新 `@kern/tui` 包 + `interactive` 模式）→ compaction + 分支 resume。
-4. **第四批（生态验证）**：MCP stdio 插件 + Anthropic Provider（双 Provider 验证 `Models` 与事件协议中立性）+ RPC 模式。
+4. **第四批（生态验证）**：MCP stdio 插件 + RPC 模式（原 Anthropic Provider 条目已按 D15 取消）。
