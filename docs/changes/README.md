@@ -26,3 +26,4 @@ docs/changes/<YYYYMMDD-kebab主题>/
 - `20261227-tui-startup-picker/`：`kern -tui --choose` 启动时 Ink Radio 选择页（模型 + 思考档位），确认后进入 TUI、取消不建会话。
 - `20261229-m5b-compaction-branch/`：M5b 上下文压缩（compaction）与会话分支：SessionEntry v2（compaction/custom/opaque unknown）、`buildMessages` 摘要重建、自动/手动压缩、`/compact` `/fork` `/branch` `/tree`、`SessionManager.fork/list`。
 - `20261229-m4a-continue-agents-context/`：M4a 会话实用化：`-c` / `--continue` 恢复当前目录最近会话（损坏跳过/互斥/无历史新建提示）、`AGENTS.md` 从 cwd 向上到根收集并按根→cwd 注入 system prompt。
+- `20261229-agent-tool-execution-split/`：拆分 `@kern/agent` 工具执行子系统为同目录内部模块 `tool-execution.ts`（保持扁平目录、公开 API 与行为不变）。

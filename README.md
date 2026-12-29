@@ -26,7 +26,8 @@
 | | `src/providers/openai-compatible.ts` | `/chat/completions` SSE → 归一化事件（文本、thinking、工具调用、usage、abort） |
 | | `src/providers/faux.ts` | 脚本化测试 Provider |
 | `@kern/agent` | `src/types.ts` | `AgentMessage`、`AgentTool`、`AgentEvent`、`AgentLoopConfig`、hooks |
-| | `src/agent-loop.ts` | `runAgentLoop` / `runAgentLoopContinue`：turn 循环、队列、并行/串行工具执行 |
+| | `src/agent-loop.ts` | `runAgentLoop` / `runAgentLoopContinue`：turn 循环、队列、流式响应事件转换 |
+| | `src/tool-execution.ts` | 内部工具执行子系统：并行/串行调度、参数校验、before/after 钩子、截断回退 |
 | | `src/agent.ts` | `Agent`：状态、`subscribe`、`prompt` / `continue` / `steer` / `followUp` / `abort` |
 | `@kern/cli` | `src/session-manager.ts` | JSONL v2 + `id/parentId` 会话树：message / compaction / custom / opaque unknown、恢复、fork、list |
 | | `src/compaction.ts` | 压缩摘要纯函数：token 粗估、transcript 渲染（预算/截断）、摘要消息与 prompt |

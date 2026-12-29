@@ -106,3 +106,9 @@
 - **结论**：新增 `-c` / `--continue` 恢复当前 cwd 最近一次有效会话（mtime 降序、header.cwd 匹配；损坏文件跳过并在 stderr 输出 `Warning: 跳过损坏的会话文件 ...`；无历史时提示并新建；与 `--session` 互斥退出 1；`--cwd` 显式指定时按该目录查找）。`loadContextFiles(cwd)` 从 cwd 逐级向上到文件系统根收集非空 `AGENTS.md`，按「根目录 → … → cwd」顺序返回并由 `buildSystemPrompt` 渲染多个 `<project_instructions>` 块；v1 不做合并覆盖规则与 token 预算截断。本次 M4a 的两个实现切片由 Kern + OpenCode Go 的 DeepSeek V4.1 Flash 在强模型写好测试契约后实现（Slice A 29s/5,989 token；Slice B 因网络断流在主会话复核后确认测试与实现均通过），主会话完成 review 与文档同步。
 - **理由**：`SessionManager.list` 在 M5b 已就绪，CLI 层直接复用避免改会话格式；向上注入在 monorepo 子目录下保留仓库根规则，根→子顺序符合「通用规则在前、具体规则在后」；无历史/损坏文件显式提示避免用户误以为续上了旧上下文。
 - **日期**：2026-12-29
+
+## D18 · `@kern/agent` 工具执行拆为内部模块 `tool-execution.ts`
+
+- **结论**：从 `packages/agent/src/agent-loop.ts` 抽出工具执行子系统到同目录 `tool-execution.ts`（不从包入口导出）；`agent-loop.ts` 只保留循环与流式响应编排；`AgentEventSink` 移入 `types.ts`；`packages/agent/src/` 保持扁平，不拆 `types.ts` / `agent.ts`，不新增子目录。
+- **理由**：原 `agent-loop.ts` 698 行中约 397 行是工具执行，职责边界清晰；扁平拆分不改变公开 API、`AgentEvent` / `AgentLoopConfig` 与事件时序，既有测试直接作为行为基线。当前包 5 个源文件不值得再按目录分层，待同类文件成组（3+）或出现独立领域时再建子目录。
+- **日期**：2026-12-29

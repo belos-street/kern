@@ -94,6 +94,8 @@ done (reason: stop | length | toolUse, message)
 
 ### 3.2 Agent Loop（`src/agent-loop.ts`）
 
+工具执行子系统拆在同目录内部模块 `src/tool-execution.ts`（不从包入口导出），`agent-loop.ts` 只保留循环编排与流式响应转换；`AgentEventSink` 定义在 `src/types.ts`。
+
 主循环结构（与 PI 一致）：
 
 ```
@@ -266,6 +268,8 @@ JSONL 文件结构：
 | `packages/tui/src/components/*`（PI 自研差分终端组件） | `packages/tui/src/components/{app,chat-view,editor-input,spinner,status-footer,thinking-block}.tsx`（Ink 纯视图实现） |
 | `packages/coding-agent/src/modes/interactive/*` | `packages/cli/src/{interactive/controller.ts,modes/interactive-mode.ts}`（纯 TS 控制器 + 挂载层） |
 | `packages/coding-agent/src/core/extensions/*`（PI 扩展运行时） | `packages/cli/src/extensions/{runner.ts,loader.ts}`（最小扩展宿主） |
+
+> 注：Kern 把 `agent-loop.ts` 中的工具执行子系统拆为同目录内部模块 `packages/agent/src/tool-execution.ts`（不从包入口导出），循环与流式响应仍在 `agent-loop.ts`。
 
 ## 7. 后续演进方向
 
