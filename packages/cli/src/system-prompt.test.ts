@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBashTool } from './tools/bash.ts'
@@ -29,6 +29,23 @@ describe('loadContextFiles', () => {
     writeFileSync(join(cwd, 'AGENTS.md'), '  Use tabs for indentation.\n', 'utf8')
     expect(loadContextFiles(cwd)).toEqual([
       { path: join(cwd, 'AGENTS.md'), content: 'Use tabs for indentation.' }
+    ])
+  })
+
+  test('collects non-empty AGENTS.md from ancestors ordered root to cwd', () => {
+    const root = makeTempDir()
+    const middle = join(root, 'packages')
+    const leaf = join(middle, 'app')
+    mkdirSync(middle, { recursive: true })
+    mkdirSync(leaf, { recursive: true })
+    writeFileSync(join(root, 'AGENTS.md'), '  ROOT RULE\n', 'utf8')
+    writeFileSync(join(middle, 'AGENTS.md'), '   \n', 'utf8')
+    writeFileSync(join(leaf, 'AGENTS.md'), 'LEAF RULE\n', 'utf8')
+
+    const files = loadContextFiles(leaf)
+    expect(files).toEqual([
+      { path: join(root, 'AGENTS.md'), content: 'ROOT RULE' },
+      { path: join(leaf, 'AGENTS.md'), content: 'LEAF RULE' }
     ])
   })
 })
@@ -63,6 +80,21 @@ describe('buildSystemPrompt', () => {
     expect(prompt).not.toContain('Before finishing code changes')
     expect(prompt).not.toContain('Project-specific instructions')
     expect(prompt).toContain(`<cwd>${cwd}</cwd>`)
+  })
+
+  test('renders ancestor and cwd AGENTS.md blocks in root-to-cwd order', () => {
+    const root = makeTempDir()
+    const child = join(root, 'child')
+    mkdirSync(child, { recursive: true })
+    writeFileSync(join(root, 'AGENTS.md'), 'ROOT INSTRUCTIONS', 'utf8')
+    writeFileSync(join(child, 'AGENTS.md'), 'CHILD INSTRUCTIONS', 'utf8')
+
+    const prompt = buildSystemPrompt({ cwd: child, tools: [] })
+    expect(prompt).toContain('ROOT INSTRUCTIONS')
+    expect(prompt).toContain('CHILD INSTRUCTIONS')
+    expect(prompt).toContain(`<project_instructions path="${join(root, 'AGENTS.md')}">`)
+    expect(prompt).toContain(`<project_instructions path="${join(child, 'AGENTS.md')}">`)
+    expect(prompt.indexOf('ROOT INSTRUCTIONS')).toBeLessThan(prompt.indexOf('CHILD INSTRUCTIONS'))
   })
 
   test('uses explicit contextFiles over discovered ones', () => {

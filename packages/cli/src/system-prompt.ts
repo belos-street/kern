@@ -3,8 +3,8 @@
  * 对齐 PI 的 system-prompt.ts 最小切片。
  */
 
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import type { AgentTool } from '@kern/agent'
 
 export interface SystemPromptOptions {
@@ -14,11 +14,28 @@ export interface SystemPromptOptions {
   contextFiles?: Array<{ path: string; content: string }>
 }
 
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
 export function loadContextFiles(cwd: string): Array<{ path: string; content: string }> {
-  const path = join(cwd, 'AGENTS.md')
-  if (!existsSync(path)) return []
-  const content = readFileSync(path, 'utf8').trim()
-  return content === '' ? [] : [{ path, content }]
+  const files: Array<{ path: string; content: string }> = []
+  let current = resolve(cwd)
+  while (true) {
+    const path = join(current, 'AGENTS.md')
+    if (isFile(path)) {
+      const content = readFileSync(path, 'utf8').trim()
+      if (content !== '') files.push({ path, content })
+    }
+    const parent = dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+  return files.reverse()
 }
 
 function buildRules(toolNames: Set<string>): string[] {
