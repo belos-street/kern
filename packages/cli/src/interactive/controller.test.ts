@@ -97,6 +97,32 @@ describe('InteractiveController', () => {
     controller.dispose()
   })
 
+  test('/new starts a fresh session and clears rendered entries', async () => {
+    const { session } = createHarness([
+      { content: [{ type: 'text', text: 'first' }] },
+      { content: [{ type: 'text', text: 'second' }] }
+    ])
+    const controller = new InteractiveController(session, { cwdLabel: '~/p' })
+
+    await controller.submit('hello')
+    expect(controller.getViewState().entries).toHaveLength(2)
+
+    await controller.submit('/new')
+    const afterNew = controller.getViewState()
+    expect(afterNew.entries).toEqual([])
+    expect(afterNew.overlay?.title).toBe('已开始新会话')
+    expect(session.messages).toEqual([])
+
+    await controller.submit('again')
+    const afterAgain = controller.getViewState()
+    expect(afterAgain.entries).toHaveLength(2)
+    expect(session.sessionManager.buildMessages().map((message) => message.role)).toEqual([
+      'user',
+      'assistant'
+    ])
+    controller.dispose()
+  })
+
   test('forwards reasoning effort to footer when configured', () => {
     const { session } = createHarness([])
     const controller = new InteractiveController(session, {

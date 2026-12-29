@@ -162,13 +162,22 @@ export class InteractiveController {
           this.emit()
           return
         }
-        this.session.agent.reset()
+        try {
+          this.session.startNewSession()
+        } catch (error) {
+          this.overlay = {
+            title: '无法新建会话',
+            lines: [error instanceof Error ? error.message : String(error)]
+          }
+          this.emit()
+          return
+        }
         this.entries = []
         this.currentGroup = null
         this.activeAssistantIndex = -1
         this.overlay = {
-          title: '已开始新上下文',
-          lines: ['内存对话上下文已清空（历史会话文件仍保留）。']
+          title: '已开始新会话',
+          lines: ['内存上下文已清空，后续消息将写入新的会话文件（旧会话文件保留）。']
         }
         this.emit()
         return
@@ -192,7 +201,7 @@ export class InteractiveController {
             '/thinking   切换思考显示：auto(边生成边看/完自动折叠) → expand(全展开) → hide(隐藏)',
             '/plugins    查看已加载扩展与它们注册的工具',
             '/tools      查看模型可调用的全部工具',
-            '/new        清空当前内存对话上下文',
+            '/new        开启新会话（清空上下文，旧会话文件保留）',
             '/exit       退出交互模式（空闲时 Ctrl+C 也可退出）',
             '快捷键      Tab 切换思考模式；Esc 关弹窗或中断运行'
           ]
