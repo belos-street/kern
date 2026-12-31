@@ -1,8 +1,8 @@
 # Kern 1.0 发布范围与进度（Release 1.0 Scope & Plan）
 
-> 定位：**个人使用 + 学习多功能 Agent 核心原理**。1.0 是功能完备里程碑（目标 git tag `v1.0.0`），不是商业产品发布；六个包保持 `private`，不发布 npm。当前为 review 修订后的 1.0 已提交状态（`1760248`），待打 tag `v1.0.0`。
+> 定位：**个人使用 + 学习多功能 Agent 核心原理**。1.0 是功能完备里程碑（目标 git tag `v1.0.0`），不是商业产品发布；六个包保持 `private`，不发布 npm。当前为 review 修订后的 1.0 已提交状态（干净基线与发布文档已入库），已发布 tag `v1.0.0`。
 > 相关文档：[不做的功能清单](./not-doing.md)、[升级路线总览](./README.md)、[架构事实](../architecture.md)、[KernBench 说明](../evals.md)。
-> 最后更新：2026-12-31 · 当前版本：`1.0.0`（已提交 `1760248`，待 tag）· 当前基线：`bun run check` **415 pass / 0 fail**，KernBench v0（DeepSeek V4.1 Flash）干净提交 `1760248`（`kernDirty=false`）重跑 16/16（真实模型 14/14 + mock 2/2）。
+> 最后更新：2026-12-31 · 当前版本：`1.0.0`（tag `v1.0.0`）· 当前基线：`bun run check` **415 pass / 0 fail**，KernBench v0（DeepSeek V4.1 Flash）干净提交 `1760248`（`kernDirty=false`）重跑 16/16（真实模型 14/14 + mock 2/2）。
 
 ## 1. 1.0 的完成定义（Release Criteria）
 
@@ -28,7 +28,7 @@
 | MCP | ✅ 完成 | `@kern/mcp` stdio JSON-RPC 客户端 + `AgentTool` 适配 + `.kern/mcp.json` 白名单；失败告警跳过、退出清理；不做 HTTP/resources 等 |
 | SDK 导出 | ✅ 完成 | `@kern/cli` 补齐 `AgentSession` / `SessionManager` / extensions / skills / mcp / tools 导出；`@kern/tools` / `@kern/mcp` 独立导出；README 增加 SDK 用法片段 |
 | 测试与评测 | ✅ 完成 | 415 条测试；KernBench v0 16 任务（13 dev + 3 holdout，6 quick，2 mock）与干净提交 `1760248` 重跑基线（16/16，真实模型 14/14 + mock 2/2） |
-| 文档与教学 | ✅ 完成 | README、architecture、docs/evals、upgrade 路线、not-doing、D20、teaching/SVG 已补 1.0 导读与关键修正；基线已在干净提交重跑，tag 待打 |
+| 文档与教学 | ✅ 完成 | README、architecture、docs/evals、upgrade 路线、not-doing、D20、teaching/SVG 已补 1.0 导读与关键修正；基线已在干净提交 `1760248` 重跑，已打 tag `v1.0.0` |
 
 ## 3. 1.0 必须完成（Must-ship）
 
@@ -156,4 +156,4 @@
 - [x] 新功能测试 + KernBench 冒烟 + 基线重跑
 - [x] README/architecture/upgrade 文档同步
 - [x] 版本统一升 `1.0.0`、`kern -v` 验证
-- [ ] 提交后打 tag `v1.0.0`
+- [x] 提交后打 tag `v1.0.0`

@@ -1,6 +1,6 @@
 # Tasks: Kern 1.0 必须功能
 
-> change-id：`20261231-kern-1.0` · 状态：已完成（已提交 `1760248`，待 tag）
+> change-id：`20261231-kern-1.0` · 状态：已完成（已打 tag `v1.0.0`）
 
 - [x] T1 扩展系统精简版：`extensions/types.ts`、`runner.ts` 事件聚合（before/after/context/session_start/turn_end/agent_end）、`appendEntry`/`appendSystemPrompt`/`confirm`、重名工具校验；`loader.ts` 透传选项；CLI hooks 聚合与事件转发；`protect-env` 示例。
 - [x] T2 交互确认：`InteractiveController.confirm/resolveConfirm` 与 confirm 视图状态；TUI `App` 确认浮层与按键；CLI interactive 绑定 runner confirm。
@@ -9,7 +9,7 @@
 - [x] T5 TUI Markdown：`state/markdown.ts` 纯函数（dogfood 实现并 review）+ `components/markdown-text.tsx` + `ChatView` 接入；测试。
 - [x] T6 新包 `@kern/mcp`：stdio JSON-RPC 客户端 + AgentTool 适配 + fixture 测试；CLI `.kern/mcp.json` 加载、warnings、退出清理；CLI 集成测试。
 - [x] T7 SDK 导出整理与 README 用法片段；根 tsconfig / package.json 依赖更新（`bun install`）。
-- [x] T8 全量验证与文档/版本收尾：`bun run format` / `format:check` / `check`、`eval:validate`、mock eval、基线重跑；更新架构/README/release/change 归档；六个包版本号 `1.0.0`（已提交 `1760248`，待打 tag）。
+- [x] T8 全量验证与文档/版本收尾：`bun run format` / `format:check` / `check`、`eval:validate`、mock eval、基线重跑；更新架构/README/release/change 归档；六个包版本号 `1.0.0`（已提交 `1760248`，已打 tag `v1.0.0`）。
 
 > Review / 验证记录：
 > - Dogfood 切片（强模型测试契约 + Kern + OpenCode Go 实现 + 人工 review）：`packages/tui/src/state/markdown.ts`（10 pass，48s）、`packages/cli/src/skills-format.ts`（9 pass，17s）、`packages/tools/src/html-to-text.ts`（5 pass，73s）；实现符合测试契约，未改测试。
