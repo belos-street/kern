@@ -137,3 +137,9 @@
 - **结论**：修复复核发现的 2 个回归 + 3 个残留：扩展 factory 阶段 `appendEntry` 先缓存到 `pendingCustomEntries`，最终 `SessionManager` 就绪后按序回放；`runInteractiveMode` 先 `mountTuiApp` 再执行 `onControllerReady`（绑定 confirm 并触发 `session_start`），确保启动 confirm 可渲染、可按键；`agentLoop` / `agentLoopContinue` 收集已发出的 `message_end` 消息，失败时用「已产出消息 + 合成失败消息」构造 `agent_end.messages`；`bash` 超时/abort 后不再在 `finally` 清除 500ms 后的进程组 SIGKILL 兜底；`compact` 内部使用显式 `CompactionAbortedError` 区分取消与普通压缩失败，超时错误按超时透传；`check-spec-first.mjs` change-id 正则允许点号并新增临时 git 仓自测。测试 383（packages）+ 29（evals/runner）+ 3（scripts）= 415 pass / 0 fail；`bun run eval -- --mock --split dev` 2/2；真实 PTY 验证启动 confirm 面板可显示、Enter 允许后正常继续。
 - **理由**：A4 `appendEntry` 是 1.0 必须项，静默丢弃属功能回归；启动 confirm 死锁阻断交互启动；失败消息上下文不完整会影响错误后的会话恢复与事件消费；孙进程残留与取消误判直接关系日常使用可靠性；spec-first 脚本需识别仓库真实的带点 change-id 才能在提交时工作。
 - **日期**：2026-12-31
+
+## D23 · 1.0 干净提交 KernBench 基线
+
+- **结论**：在干净提交 `1760248ffa8804e0bebdd1a4eb6a21d907e7a548`（`kernDirty=false`）运行 `bun run eval -- --split all`，16/16 通过（`pass@1=100%`，dev 13/13 + holdout 3/3，真实模型 14/14 + mock reliability 2/2，`skippedTrials=0`，0 safetyViolations / providerErrors / harnessErrors / timeouts），已更新 `evals/baselines/kernbench-v0-deepseek-v4.1-flash.json`（run `20261231051433-deepseek-v4.1-flash`，耗时约 121s）。效率中位数：5 turns / 4 tool calls / 2707 input / 436 output / 8116ms，p95 wall 17894ms。
+- **理由**：发布前基线必须指向可复现的干净 commit；旧基线指向 `151e176` 且 `kernDirty=true`，不能作为 1.0 发布依据。抽样对比旧基线 16/16 全通过；turns/token/wall time 的小幅波动来自模型非确定性与新增工具/Skills/Markdown 后的上下文变化，无功能回退。
+- **日期**：2026-12-31

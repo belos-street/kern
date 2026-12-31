@@ -1,8 +1,8 @@
 # Kern 1.0 发布范围与进度（Release 1.0 Scope & Plan）
 
-> 定位：**个人使用 + 学习多功能 Agent 核心原理**。1.0 是功能完备里程碑（目标 git tag `v1.0.0`），不是商业产品发布；六个包保持 `private`，不发布 npm。当前为 review 修订后的 1.0 RC 状态，尚未提交/打 tag。
+> 定位：**个人使用 + 学习多功能 Agent 核心原理**。1.0 是功能完备里程碑（目标 git tag `v1.0.0`），不是商业产品发布；六个包保持 `private`，不发布 npm。当前为 review 修订后的 1.0 已提交状态（`1760248`），待打 tag `v1.0.0`。
 > 相关文档：[不做的功能清单](./not-doing.md)、[升级路线总览](./README.md)、[架构事实](../architecture.md)、[KernBench 说明](../evals.md)。
-> 最后更新：2026-12-31 · 当前版本：`1.0.0`（待提交 / tag）· 当前基线：`bun run check` **415 pass / 0 fail**，KernBench v0（DeepSeek V4.1 Flash）真实模型 14/14 + mock 2/2（合计 16/16）。
+> 最后更新：2026-12-31 · 当前版本：`1.0.0`（已提交 `1760248`，待 tag）· 当前基线：`bun run check` **415 pass / 0 fail**，KernBench v0（DeepSeek V4.1 Flash）干净提交 `1760248`（`kernDirty=false`）重跑 16/16（真实模型 14/14 + mock 2/2）。
 
 ## 1. 1.0 的完成定义（Release Criteria）
 
@@ -27,8 +27,8 @@
 | 工具与 Skills | ✅ 完成 | `@kern/tools`（glob/ls/grep/web_fetch/todo_write）默认接入 CLI；todo custom entry + 恢复注入；Skills 发现（`.kern/skills` 优先 `.agents/skills`）与 `/skill:`（print/TUI） |
 | MCP | ✅ 完成 | `@kern/mcp` stdio JSON-RPC 客户端 + `AgentTool` 适配 + `.kern/mcp.json` 白名单；失败告警跳过、退出清理；不做 HTTP/resources 等 |
 | SDK 导出 | ✅ 完成 | `@kern/cli` 补齐 `AgentSession` / `SessionManager` / extensions / skills / mcp / tools 导出；`@kern/tools` / `@kern/mcp` 独立导出；README 增加 SDK 用法片段 |
-| 测试与评测 | ✅ 完成 | 415 条测试；KernBench v0 16 任务（13 dev + 3 holdout，6 quick，2 mock）与基线（真实模型 14/14 + mock 2/2 = 16/16；review 修复后需在干净提交上重跑） |
-| 文档与教学 | ✅ 基本完成 | README、architecture、docs/evals、upgrade 路线、not-doing、D20、teaching/SVG 已补 1.0 导读与关键修正；release 收尾以最终干净提交为准 |
+| 测试与评测 | ✅ 完成 | 415 条测试；KernBench v0 16 任务（13 dev + 3 holdout，6 quick，2 mock）与干净提交 `1760248` 重跑基线（16/16，真实模型 14/14 + mock 2/2） |
+| 文档与教学 | ✅ 完成 | README、architecture、docs/evals、upgrade 路线、not-doing、D20、teaching/SVG 已补 1.0 导读与关键修正；基线已在干净提交重跑，tag 待打 |
 
 ## 3. 1.0 必须完成（Must-ship）
 
@@ -99,9 +99,9 @@
 ### 3.6 1.0 发布收尾
 
 - 新增/修改功能补主路径测试 + 1~2 个核心边界测试；不为企业级边界穷举。
-- KernBench：新功能由单测 / CLI 集成测试覆盖；未扩充 16 任务集；mock reliability 2/2 可离线跑；真实模型 14/14 基线需在 review 修复后的干净提交上重跑并更新 `evals/baselines/`（当前基线仍指向旧 commit/dirty，属待办）。
+- KernBench：新功能由单测 / CLI 集成测试覆盖；未扩充 16 任务集；mock reliability 2/2 可离线跑；真实模型 14/14 + mock 2/2 基线已在干净提交 `1760248`（`kernDirty=false`）重跑 16/16 并更新 `evals/baselines/kernbench-v0-deepseek-v4.1-flash.json`（run `20261231051433-deepseek-v4.1-flash`）。
 - 文档同步：`README.md`（功能与命令、版本状态）、`docs/architecture.md`（新包/新工具/扩展 hooks/Skills/MCP/Markdown）、`docs/upgrade/outline.md` 与 `README.md`（状态改为 1.0 完成）、`docs/changes/` 归档各 change、`not-doing.md` 如遇边界调整同步。
-- 版本与发布：六个 `package.json` 从 `0.2.0` 升到 `1.0.0`；`kern -v` 验证；`bun run format` / `format:check` / `check` 全绿；提交后重跑干净基线并打 git tag `v1.0.0`（不推到 npm，六个包保持 `private`）。
+- 版本与发布：六个 `package.json` 从 `0.2.0` 升到 `1.0.0`；`kern -v` 验证；`bun run format` / `format:check` / `check` 全绿；干净基线已在 `1760248` 重跑并更新；打 git tag `v1.0.0`（不推到 npm，六个包保持 `private`）。
 
 ## 4. 1.0 可选加分项（不阻塞发布）
 

@@ -158,4 +158,4 @@ category：`bugfix` / `feature` / `refactor` / `tool-recovery` / `instruction` /
 1. 在 `evals/tasks/<id>/` 建 `task.json`、prompt、`workspace/`、可选 `sandbox/`、`verify.ts`（隐藏测试放 `verify/`）。
 2. `verify.ts` 用 `EVAL_SANDBOX_DIR` 动态访问 workspace，不静态 import fixture；只用确定性断言。
 3. 运行 `bun run eval:validate`；再跑 `bun run eval -- --task <id> --split dev` 验证样本本身能被正确判分（未修复失败、修复通过）。
-4. 与 `bun run check` 一起验证配置未被破坏；`evals/results/` 不入库，基线摘要保存到 `evals/baselines/`（当前基线：`kernbench-v0-deepseek-v4.1-flash.json`（真实模型 14/14 + mock reliability 2/2，合计 16/16））。
+4. 与 `bun run check` 一起验证配置未被破坏；`evals/results/` 不入库，基线摘要保存到 `evals/baselines/`（当前基线：`kernbench-v0-deepseek-v4.1-flash.json`，干净提交 `1760248`、`kernDirty=false`，真实模型 14/14 + mock reliability 2/2，合计 16/16）。

@@ -350,7 +350,7 @@ bun run eval -- --mock --split dev # 确定性 reliability 任务（无需真实
 bun run eval -- --split all        # 完整 dev + holdout（真实模型经本地 auth proxy，Key 不进 bash 环境）
 ```
 
-真实 API Key 只存在于 runner / 本地代理内存，CLI 只拿到本地 proxy URL + `--no-api-key`；落盘产物统一脱敏。`evals/results/` 已 gitignore，基线摘要放 `evals/baselines/`（基线口径：`deepseek-v4.1-flash` 真实模型任务 14/14 + mock reliability 2/2，合计 16/16）。
+真实 API Key 只存在于 runner / 本地代理内存，CLI 只拿到本地 proxy URL + `--no-api-key`；落盘产物统一脱敏。`evals/results/` 已 gitignore，基线摘要放 `evals/baselines/`（基线口径：`deepseek-v4.1-flash` 真实模型任务 14/14 + mock reliability 2/2，合计 16/16；干净提交 `1760248` 已于 2026-12-31 重跑 16/16，`kernDirty=false`）。
 
 ## 目录结构
 

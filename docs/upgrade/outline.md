@@ -2,7 +2,7 @@
 
 > 定位：按「要做什么 → 对应详细文档 → 当前状态 / 缺口」汇总后续升级计划。
 > 三条铁律、扩展挂点对照与里程碑总表见 [README.md](./README.md)；每个复杂变更动工前仍按 `spec-first` 在 `docs/changes/<change-id>/` 写三层文档。
-> 最近更新：2026-12-31（当前基线：415 条测试通过，KernBench v0 16/16；**1.0 发布范围与进度见 [release-1.0.md](./release-1.0.md)**）。
+> 最近更新：2026-12-31（当前基线：415 条测试通过，KernBench v0 16/16（干净提交 `1760248` 重跑）；**1.0 发布范围与进度见 [release-1.0.md](./release-1.0.md)**）。
 > **协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点；明确不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider。
 
 ## 一、当前基线（已完成）
