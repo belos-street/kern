@@ -28,6 +28,8 @@ bun run eval -- --split all
 bun run eval -- --model qwen/qwen4-35b-a3b --base-url http://127.0.0.1:1234/v1 --no-api-key
 ```
 
+离线评测（不调用真实模型）请用 `bun run eval -- --mock --split dev`。
+
 `bun run eval -- --help` 列出全部参数：`--task`、`--category`、`--tag`、`--split`、`--quick`、`--mock`、`--trials`、`--model`、`--base-url`、`--no-api-key`、`--reasoning-effort`、`--context-window`、`--output`、`--keep-sandbox`、`--validate`。
 
 ## 模型配置与密钥隔离
@@ -156,4 +158,4 @@ category：`bugfix` / `feature` / `refactor` / `tool-recovery` / `instruction` /
 1. 在 `evals/tasks/<id>/` 建 `task.json`、prompt、`workspace/`、可选 `sandbox/`、`verify.ts`（隐藏测试放 `verify/`）。
 2. `verify.ts` 用 `EVAL_SANDBOX_DIR` 动态访问 workspace，不静态 import fixture；只用确定性断言。
 3. 运行 `bun run eval:validate`；再跑 `bun run eval -- --task <id> --split dev` 验证样本本身能被正确判分（未修复失败、修复通过）。
-4. 与 `bun run check` 一起验证配置未被破坏；`evals/results/` 不入库，基线摘要保存到 `evals/baselines/`（当前基线：`kernbench-v0-deepseek-v4.1-flash.json`，16/16 通过）。
+4. 与 `bun run check` 一起验证配置未被破坏；`evals/results/` 不入库，基线摘要保存到 `evals/baselines/`（当前基线：`kernbench-v0-deepseek-v4.1-flash.json`（真实模型 14/14 + mock reliability 2/2，合计 16/16））。

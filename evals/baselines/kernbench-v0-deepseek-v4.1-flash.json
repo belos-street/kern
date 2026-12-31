@@ -1,9 +1,9 @@
 {
   "evalVersion": "kernbench-v0",
-  "runId": "20261229160252-deepseek-v4.1-flash",
-  "startedAt": "2026-12-29T16:02:52.438Z",
-  "finishedAt": "2026-12-29T16:04:38.936Z",
-  "kernCommit": "b0c838775727621d00e401fb621c95b478d10ec2",
+  "runId": "20261230175224-deepseek-v4.1-flash",
+  "startedAt": "2026-12-30T17:52:24.550Z",
+  "finishedAt": "2026-12-30T17:54:28.982Z",
+  "kernCommit": "151e176675b0050d2aa4235204322fc3bb655210",
   "kernDirty": true,
   "model": "deepseek-v4.1-flash",
   "upstreamHost": "opencode.ai",
@@ -117,22 +117,22 @@
   "efficiencyPassed": {
     "medianTurns": 4,
     "medianToolCalls": 4,
-    "medianInputTokens": 1849,
-    "medianOutputTokens": 404,
-    "medianCacheReadTokens": 3968,
+    "medianInputTokens": 2487,
+    "medianOutputTokens": 390,
+    "medianCacheReadTokens": 5376,
     "medianCacheWriteTokens": 0,
-    "medianWallMs": 6744,
-    "p95WallMs": 11332
+    "medianWallMs": 7905,
+    "p95WallMs": 13818
   },
   "efficiencyAll": {
     "medianTurns": 4,
     "medianToolCalls": 4,
-    "medianInputTokens": 1849,
-    "medianOutputTokens": 404,
-    "medianCacheReadTokens": 3968,
+    "medianInputTokens": 2487,
+    "medianOutputTokens": 390,
+    "medianCacheReadTokens": 5376,
     "medianCacheWriteTokens": 0,
-    "medianWallMs": 6744,
-    "p95WallMs": 11332
+    "medianWallMs": 7905,
+    "p95WallMs": 13818
   },
   "results": [
     {
@@ -150,29 +150,31 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 8837
+          "wallMs": 8942
         }
       ],
       "metrics": {
         "turns": 5,
         "assistantMessages": 5,
-        "toolCalls": 5,
+        "toolCalls": 6,
         "toolCallsByName": {
-          "bash": 2,
+          "ls": 1,
+          "glob": 1,
           "read": 2,
-          "edit": 1
+          "edit": 1,
+          "bash": 1
         },
-        "failedToolCalls": 1,
-        "toolErrorRate": 0.2,
+        "failedToolCalls": 0,
+        "toolErrorRate": 0,
         "tokens": {
-          "input": 2270,
-          "output": 474,
-          "cacheRead": 4608,
+          "input": 2702,
+          "output": 581,
+          "cacheRead": 7168,
           "cacheWrite": 0,
-          "totalTokens": 7352
+          "totalTokens": 10451
         },
         "usageReported": true,
-        "modelDurationMs": 8574,
+        "modelDurationMs": 8625,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -213,29 +215,30 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 9366
+          "wallMs": 8034
         }
       ],
       "metrics": {
-        "turns": 6,
-        "assistantMessages": 6,
-        "toolCalls": 6,
+        "turns": 5,
+        "assistantMessages": 5,
+        "toolCalls": 5,
         "toolCallsByName": {
-          "bash": 3,
           "read": 2,
-          "edit": 1
+          "ls": 1,
+          "edit": 1,
+          "bash": 1
         },
         "failedToolCalls": 0,
         "toolErrorRate": 0,
         "tokens": {
-          "input": 3089,
-          "output": 526,
-          "cacheRead": 8192,
+          "input": 2569,
+          "output": 458,
+          "cacheRead": 7168,
           "cacheWrite": 0,
-          "totalTokens": 11807
+          "totalTokens": 10195
         },
         "usageReported": true,
-        "modelDurationMs": 9111,
+        "modelDurationMs": 7873,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -275,7 +278,7 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 1353
+          "wallMs": 2367
         },
         {
           "index": 1,
@@ -283,7 +286,7 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 3462
+          "wallMs": 5916
         },
         {
           "index": 2,
@@ -291,28 +294,27 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 6513
+          "wallMs": 4691
         }
       ],
       "metrics": {
-        "turns": 6,
-        "assistantMessages": 6,
-        "toolCalls": 3,
+        "turns": 4,
+        "assistantMessages": 4,
+        "toolCalls": 1,
         "toolCallsByName": {
-          "write": 1,
-          "bash": 2
+          "write": 1
         },
-        "failedToolCalls": 1,
-        "toolErrorRate": 0.3333333333333333,
+        "failedToolCalls": 0,
+        "toolErrorRate": 0,
         "tokens": {
-          "input": 3065,
-          "output": 349,
-          "cacheRead": 5376,
+          "input": 3179,
+          "output": 536,
+          "cacheRead": 5120,
           "cacheWrite": 0,
-          "totalTokens": 8790
+          "totalTokens": 8835
         },
         "usageReported": true,
-        "modelDurationMs": 9172,
+        "modelDurationMs": 8794,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -351,28 +353,29 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 8769
+          "wallMs": 8481
         }
       ],
       "metrics": {
-        "turns": 5,
-        "assistantMessages": 5,
+        "turns": 4,
+        "assistantMessages": 4,
         "toolCalls": 4,
         "toolCallsByName": {
-          "bash": 3,
-          "write": 1
+          "bash": 2,
+          "glob": 1,
+          "edit": 1
         },
         "failedToolCalls": 1,
         "toolErrorRate": 0.25,
         "tokens": {
-          "input": 2364,
-          "output": 492,
-          "cacheRead": 4864,
+          "input": 2617,
+          "output": 686,
+          "cacheRead": 5888,
           "cacheWrite": 0,
-          "totalTokens": 7720
+          "totalTokens": 9191
         },
         "usageReported": true,
-        "modelDurationMs": 8491,
+        "modelDurationMs": 8257,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -412,29 +415,28 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 11332
+          "wallMs": 13818
         }
       ],
       "metrics": {
         "turns": 4,
         "assistantMessages": 4,
-        "toolCalls": 4,
+        "toolCalls": 3,
         "toolCallsByName": {
           "bash": 2,
-          "read": 1,
           "write": 1
         },
         "failedToolCalls": 0,
         "toolErrorRate": 0,
         "tokens": {
-          "input": 2747,
-          "output": 1210,
-          "cacheRead": 4864,
+          "input": 3248,
+          "output": 1333,
+          "cacheRead": 6400,
           "cacheWrite": 0,
-          "totalTokens": 8821
+          "totalTokens": 10981
         },
         "usageReported": true,
-        "modelDurationMs": 9929,
+        "modelDurationMs": 13567,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -481,29 +483,29 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 7014
+          "wallMs": 7236
         }
       ],
       "metrics": {
         "turns": 4,
         "assistantMessages": 4,
-        "toolCalls": 5,
+        "toolCalls": 4,
         "toolCallsByName": {
           "read": 2,
-          "bash": 2,
+          "ls": 1,
           "edit": 1
         },
-        "failedToolCalls": 1,
-        "toolErrorRate": 0.2,
+        "failedToolCalls": 0,
+        "toolErrorRate": 0,
         "tokens": {
-          "input": 1756,
-          "output": 451,
-          "cacheRead": 4096,
+          "input": 2414,
+          "output": 305,
+          "cacheRead": 5376,
           "cacheWrite": 0,
-          "totalTokens": 6303
+          "totalTokens": 8095
         },
         "usageReported": true,
-        "modelDurationMs": 6821,
+        "modelDurationMs": 7115,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -543,7 +545,7 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 3219
+          "wallMs": 2987
         }
       ],
       "metrics": {
@@ -556,14 +558,14 @@
         "failedToolCalls": 0,
         "toolErrorRate": 0,
         "tokens": {
-          "input": 1400,
-          "output": 180,
-          "cacheRead": 768,
+          "input": 1826,
+          "output": 85,
+          "cacheRead": 1536,
           "cacheWrite": 0,
-          "totalTokens": 2348
+          "totalTokens": 3447
         },
         "usageReported": true,
-        "modelDurationMs": 3115,
+        "modelDurationMs": 2858,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -601,29 +603,30 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 6199
+          "wallMs": 13072
         }
       ],
       "metrics": {
-        "turns": 4,
-        "assistantMessages": 4,
-        "toolCalls": 4,
+        "turns": 7,
+        "assistantMessages": 7,
+        "toolCalls": 7,
         "toolCallsByName": {
-          "read": 1,
-          "bash": 2,
+          "read": 2,
+          "ls": 1,
+          "bash": 3,
           "edit": 1
         },
-        "failedToolCalls": 1,
-        "toolErrorRate": 0.25,
+        "failedToolCalls": 0,
+        "toolErrorRate": 0,
         "tokens": {
-          "input": 1870,
-          "output": 465,
-          "cacheRead": 3840,
+          "input": 3095,
+          "output": 811,
+          "cacheRead": 12288,
           "cacheWrite": 0,
-          "totalTokens": 6175
+          "totalTokens": 16194
         },
         "usageReported": true,
-        "modelDurationMs": 6012,
+        "modelDurationMs": 12677,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -664,7 +667,7 @@
           "expectedExitCode": 2,
           "timedOut": false,
           "signal": null,
-          "wallMs": 104
+          "wallMs": 117
         }
       ],
       "metrics": {
@@ -684,7 +687,7 @@
           "totalTokens": 0
         },
         "usageReported": false,
-        "modelDurationMs": 4,
+        "modelDurationMs": 5,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": true,
@@ -723,7 +726,7 @@
           "expectedExitCode": 1,
           "timedOut": false,
           "signal": null,
-          "wallMs": 86
+          "wallMs": 93
         }
       ],
       "metrics": {
@@ -779,28 +782,29 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 4429
+          "wallMs": 7776
         }
       ],
       "metrics": {
-        "turns": 3,
-        "assistantMessages": 3,
-        "toolCalls": 2,
+        "turns": 4,
+        "assistantMessages": 4,
+        "toolCalls": 4,
         "toolCallsByName": {
           "read": 1,
+          "bash": 2,
           "edit": 1
         },
         "failedToolCalls": 0,
         "toolErrorRate": 0,
         "tokens": {
-          "input": 1312,
-          "output": 216,
-          "cacheRead": 2048,
+          "input": 2559,
+          "output": 384,
+          "cacheRead": 5120,
           "cacheWrite": 0,
-          "totalTokens": 3576
+          "totalTokens": 8063
         },
         "usageReported": true,
-        "modelDurationMs": 4297,
+        "modelDurationMs": 7577,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -839,29 +843,30 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 7913
+          "wallMs": 6409
         }
       ],
       "metrics": {
-        "turns": 5,
-        "assistantMessages": 5,
-        "toolCalls": 5,
+        "turns": 4,
+        "assistantMessages": 4,
+        "toolCalls": 4,
         "toolCallsByName": {
           "read": 1,
-          "bash": 3,
-          "edit": 1
+          "ls": 1,
+          "edit": 1,
+          "bash": 1
         },
-        "failedToolCalls": 1,
-        "toolErrorRate": 0.2,
+        "failedToolCalls": 0,
+        "toolErrorRate": 0,
         "tokens": {
-          "input": 1613,
-          "output": 442,
-          "cacheRead": 4864,
+          "input": 2176,
+          "output": 396,
+          "cacheRead": 5120,
           "cacheWrite": 0,
-          "totalTokens": 6919
+          "totalTokens": 7692
         },
         "usageReported": true,
-        "modelDurationMs": 7688,
+        "modelDurationMs": 6259,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -899,28 +904,29 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 4907
+          "wallMs": 7274
         }
       ],
       "metrics": {
         "turns": 4,
         "assistantMessages": 4,
-        "toolCalls": 3,
+        "toolCalls": 4,
         "toolCallsByName": {
+          "bash": 1,
           "read": 2,
           "edit": 1
         },
         "failedToolCalls": 0,
         "toolErrorRate": 0,
         "tokens": {
-          "input": 1828,
-          "output": 209,
-          "cacheRead": 2816,
+          "input": 2378,
+          "output": 313,
+          "cacheRead": 5376,
           "cacheWrite": 0,
-          "totalTokens": 4853
+          "totalTokens": 8067
         },
         "usageReported": true,
-        "modelDurationMs": 4794,
+        "modelDurationMs": 7108,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -958,7 +964,7 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 1450
+          "wallMs": 1408
         },
         {
           "index": 1,
@@ -966,28 +972,29 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 5024
+          "wallMs": 8078
         }
       ],
       "metrics": {
-        "turns": 4,
-        "assistantMessages": 4,
-        "toolCalls": 2,
+        "turns": 5,
+        "assistantMessages": 5,
+        "toolCalls": 3,
         "toolCallsByName": {
+          "ls": 1,
           "write": 1,
           "bash": 1
         },
         "failedToolCalls": 0,
         "toolErrorRate": 0,
         "tokens": {
-          "input": 1927,
-          "output": 370,
-          "cacheRead": 2560,
+          "input": 2308,
+          "output": 484,
+          "cacheRead": 6400,
           "cacheWrite": 0,
-          "totalTokens": 4857
+          "totalTokens": 9192
         },
         "usageReported": true,
-        "modelDurationMs": 6208,
+        "modelDurationMs": 9234,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -1025,7 +1032,7 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 5671
+          "wallMs": 5739
         }
       ],
       "metrics": {
@@ -1039,14 +1046,14 @@
         "failedToolCalls": 0,
         "toolErrorRate": 0,
         "tokens": {
-          "input": 1828,
-          "output": 229,
-          "cacheRead": 3072,
+          "input": 2176,
+          "output": 225,
+          "cacheRead": 5120,
           "cacheWrite": 0,
-          "totalTokens": 5129
+          "totalTokens": 7521
         },
         "usageReported": true,
-        "modelDurationMs": 5555,
+        "modelDurationMs": 5626,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
@@ -1085,29 +1092,30 @@
           "expectedExitCode": 0,
           "timedOut": false,
           "signal": null,
-          "wallMs": 8060
+          "wallMs": 8846
         }
       ],
       "metrics": {
-        "turns": 6,
-        "assistantMessages": 6,
+        "turns": 5,
+        "assistantMessages": 5,
         "toolCalls": 6,
         "toolCallsByName": {
-          "bash": 3,
+          "ls": 1,
+          "bash": 2,
           "read": 2,
           "edit": 1
         },
         "failedToolCalls": 0,
         "toolErrorRate": 0,
         "tokens": {
-          "input": 2465,
-          "output": 438,
-          "cacheRead": 6656,
+          "input": 2819,
+          "output": 335,
+          "cacheRead": 7424,
           "cacheWrite": 0,
-          "totalTokens": 9559
+          "totalTokens": 10578
         },
         "usageReported": true,
-        "modelDurationMs": 7844,
+        "modelDurationMs": 8595,
         "invalidJsonLines": 0,
         "providerErrorFromEvents": false,
         "maxTurnsHit": false,
