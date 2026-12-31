@@ -4,7 +4,13 @@
  * 对齐 PI 的 runAgentLoop：turn 循环、steer / followUp 队列；工具执行细节见 tool-execution.ts。
  */
 
-import { EventStream, type AssistantMessage, type Context, type ToolResultMessage } from '@kern/ai'
+import {
+  EventStream,
+  emptyUsage,
+  type AssistantMessage,
+  type Context,
+  type ToolResultMessage
+} from '@kern/ai'
 import { executeToolCalls, failToolCallsFromTruncatedMessage } from './tool-execution.ts'
 import type {
   AgentContext,
@@ -17,6 +23,40 @@ import type {
 } from './types.ts'
 
 /** 启动一次带新 prompt 的 Agent Loop，返回 AgentEvent 事件流。 */
+function createFailureMessage(
+  config: AgentLoopConfig,
+  signal: AbortSignal | undefined,
+  error: unknown
+): AssistantMessage {
+  return {
+    role: 'assistant',
+    content: [],
+    api: config.model.api,
+    provider: config.model.provider,
+    model: config.model.id,
+    usage: emptyUsage(),
+    stopReason: signal?.aborted ? 'aborted' : 'error',
+    errorMessage: error instanceof Error ? error.message : String(error),
+    timestamp: Date.now()
+  }
+}
+
+function pushFailureEvents(
+  stream: EventStream<AgentEvent, AgentMessage[]>,
+  config: AgentLoopConfig,
+  signal: AbortSignal | undefined,
+  error: unknown,
+  baseMessages: AgentMessage[]
+): AgentMessage[] {
+  const failure = createFailureMessage(config, signal, error)
+  stream.push({ type: 'message_start', message: { ...failure, content: [] } })
+  stream.push({ type: 'message_end', message: failure })
+  stream.push({ type: 'turn_end', message: failure, toolResults: [] })
+  const messages = [...baseMessages, failure]
+  stream.push({ type: 'agent_end', messages })
+  return messages
+}
+
 export function agentLoop(
   prompts: AgentMessage[],
   context: AgentContext,
@@ -25,19 +65,28 @@ export function agentLoop(
   streamFn: StreamFn
 ): EventStream<AgentEvent, AgentMessage[]> {
   const stream = createAgentStream()
+  const produced: AgentMessage[] = []
   void runAgentLoop(
     prompts,
     context,
     config,
     (event) => {
+      if (event.type === 'message_end') produced.push(event.message)
       stream.push(event)
     },
     signal,
     streamFn
-  ).then((messages) => {
-    stream.end(messages)
-    return messages
-  })
+  )
+    .then((messages) => {
+      stream.end(messages)
+      return messages
+    })
+    .catch((error: unknown) => {
+      const base = produced.length > 0 ? produced : [...prompts]
+      const messages = pushFailureEvents(stream, config, signal, error, base)
+      stream.end(messages)
+      return messages
+    })
   return stream
 }
 
@@ -56,18 +105,26 @@ export function agentLoopContinue(
   }
 
   const stream = createAgentStream()
+  const produced: AgentMessage[] = []
   void runAgentLoopContinue(
     context,
     config,
     (event) => {
+      if (event.type === 'message_end') produced.push(event.message)
       stream.push(event)
     },
     signal,
     streamFn
-  ).then((messages) => {
-    stream.end(messages)
-    return messages
-  })
+  )
+    .then((messages) => {
+      stream.end(messages)
+      return messages
+    })
+    .catch((error: unknown) => {
+      const messages = pushFailureEvents(stream, config, signal, error, produced)
+      stream.end(messages)
+      return messages
+    })
   return stream
 }
 
@@ -111,7 +168,11 @@ export async function runAgentLoopContinue(
   }
 
   const newMessages: AgentMessage[] = []
-  const currentContext: AgentContext = { ...context }
+  const currentContext: AgentContext = {
+    ...context,
+    messages: [...context.messages],
+    tools: [...context.tools]
+  }
 
   await emit({ type: 'agent_start' })
   await emit({ type: 'turn_start' })
@@ -125,6 +186,15 @@ function createAgentStream(): EventStream<AgentEvent, AgentMessage[]> {
     (event) => event.type === 'agent_end',
     (event) => (event.type === 'agent_end' ? event.messages : [])
   )
+}
+
+function snapshotAssistantMessage(message: AssistantMessage): AssistantMessage {
+  return {
+    ...message,
+    content: message.content.map((block) =>
+      block.type === 'toolCall' ? { ...block, arguments: { ...block.arguments } } : { ...block }
+    )
+  }
 }
 
 /**
@@ -142,6 +212,7 @@ async function runLoop(
   const currentContext = initialContext
   let pendingMessages: AgentMessage[] = (await config.getSteeringMessages?.()) ?? []
   let turnStarted = true
+  let abortedAfterTools = false
 
   while (true) {
     let hasMoreToolCalls = true
@@ -190,10 +261,15 @@ async function runLoop(
       }
 
       await emit({ type: 'turn_end', message, toolResults })
+      if (signal?.aborted) {
+        abortedAfterTools = true
+        break
+      }
       pendingMessages = (await config.getSteeringMessages?.()) ?? []
       turnStarted = false
     }
 
+    if (abortedAfterTools) break
     const followUpMessages = (await config.getFollowUpMessages?.()) ?? []
     if (followUpMessages.length > 0) {
       pendingMessages = followUpMessages
@@ -238,7 +314,7 @@ async function streamAssistantResponse(
         partialMessage = event.partial
         context.messages.push(partialMessage)
         addedPartial = true
-        await emit({ type: 'message_start', message: { ...partialMessage } })
+        await emit({ type: 'message_start', message: snapshotAssistantMessage(partialMessage) })
         break
 
       case 'text_start':
@@ -256,7 +332,7 @@ async function streamAssistantResponse(
           await emit({
             type: 'message_update',
             assistantMessageEvent: event,
-            message: { ...partialMessage }
+            message: snapshotAssistantMessage(partialMessage)
           })
         }
         break
@@ -270,9 +346,9 @@ async function streamAssistantResponse(
           context.messages.push(finalMessage)
         }
         if (!addedPartial) {
-          await emit({ type: 'message_start', message: { ...finalMessage } })
+          await emit({ type: 'message_start', message: snapshotAssistantMessage(finalMessage) })
         }
-        await emit({ type: 'message_end', message: finalMessage })
+        await emit({ type: 'message_end', message: snapshotAssistantMessage(finalMessage) })
         return finalMessage
       }
     }
@@ -283,8 +359,8 @@ async function streamAssistantResponse(
     context.messages[context.messages.length - 1] = finalMessage
   } else {
     context.messages.push(finalMessage)
-    await emit({ type: 'message_start', message: { ...finalMessage } })
+    await emit({ type: 'message_start', message: snapshotAssistantMessage(finalMessage) })
   }
-  await emit({ type: 'message_end', message: finalMessage })
+  await emit({ type: 'message_end', message: snapshotAssistantMessage(finalMessage) })
   return finalMessage
 }

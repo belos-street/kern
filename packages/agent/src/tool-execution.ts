@@ -338,26 +338,30 @@ async function finalizeExecutedToolCall(
   let isError = executed.isError
 
   if (config.afterToolCall) {
-    const override = await config.afterToolCall(
-      {
-        assistantMessage,
-        toolCall: preparation.toolCall,
-        args: preparation.args,
-        result,
-        isError,
-        context: currentContext
-      },
-      signal
-    )
-    if (override) {
-      result = {
-        ...result,
-        ...(override.content !== undefined ? { content: override.content } : {}),
-        ...(override.details !== undefined ? { details: override.details } : {}),
-        ...(override.isError !== undefined ? { isError: override.isError } : {}),
-        ...(override.terminate !== undefined ? { terminate: override.terminate } : {})
+    try {
+      const override = await config.afterToolCall(
+        {
+          assistantMessage,
+          toolCall: preparation.toolCall,
+          args: preparation.args,
+          result,
+          isError,
+          context: currentContext
+        },
+        signal
+      )
+      if (override) {
+        result = {
+          ...result,
+          ...(override.content !== undefined ? { content: override.content } : {}),
+          ...(override.details !== undefined ? { details: override.details } : {}),
+          ...(override.isError !== undefined ? { isError: override.isError } : {}),
+          ...(override.terminate !== undefined ? { terminate: override.terminate } : {})
+        }
+        if (override.isError !== undefined) isError = override.isError
       }
-      if (override.isError !== undefined) isError = override.isError
+    } catch {
+      // afterToolCall 是扩展钩子，抛错时保留原始工具结果，保证每个 toolCall 都有配对的 toolResult。
     }
   }
 

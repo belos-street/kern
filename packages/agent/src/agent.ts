@@ -3,7 +3,13 @@
  * 对齐 PI 的 Agent 类：订阅事件、prompt / continue / steer / followUp / abort / waitForIdle。
  */
 
-import { emptyUsage, type AssistantMessage, type Message, type Model } from '@kern/ai'
+import {
+  emptyUsage,
+  type AssistantMessage,
+  type Message,
+  type Model,
+  type ToolResultMessage
+} from '@kern/ai'
 import { runAgentLoop, runAgentLoopContinue } from './agent-loop.ts'
 import type {
   AgentContext,
@@ -68,13 +74,23 @@ function createMutableAgentState(initialState: AgentInitialState = {}): MutableA
 }
 
 function defaultConvertToLlm(messages: AgentMessage[]): Message[] {
-  return messages.filter(
-    (message) =>
+  return messages.filter((message): message is Message => {
+    if (
       message.role === 'system' ||
       message.role === 'user' ||
       message.role === 'assistant' ||
       message.role === 'toolResult'
-  )
+    ) {
+      if (
+        message.role === 'assistant' &&
+        (message.stopReason === 'error' || message.stopReason === 'aborted')
+      ) {
+        return false
+      }
+      return true
+    }
+    return false
+  })
 }
 
 class PendingMessageQueue {
@@ -122,6 +138,7 @@ export class Agent {
   private steeringQueue: PendingMessageQueue
   private followUpQueue: PendingMessageQueue
   private activeRun?: ActiveRun
+  private currentRunMessages: AgentMessage[] = []
   private streamFunction: StreamFn
   private convertToLlm: NonNullable<AgentOptions['convertToLlm']>
   private transformContext: AgentOptions['transformContext']
@@ -339,6 +356,7 @@ export class Agent {
       resolvePromise = resolve
     })
     this.activeRun = { promise, resolve: resolvePromise, abortController }
+    this.currentRunMessages = []
 
     this._state.isStreaming = true
     this._state.streamingMessage = undefined
@@ -353,7 +371,70 @@ export class Agent {
     }
   }
 
+  private async processSafely(event: AgentEvent): Promise<void> {
+    try {
+      await this.processEvents(event)
+    } catch {
+      // 失败补偿阶段优先保证状态与生命周期事件完整，单个监听器异常不再中断收尾。
+    }
+  }
+
+  private async repairPendingToolResults(): Promise<ToolResultMessage[]> {
+    let lastAssistantIndex = -1
+    for (let index = this._state.messages.length - 1; index >= 0; index -= 1) {
+      const message = this._state.messages[index]
+      if (
+        message &&
+        message.role === 'assistant' &&
+        message.content.some((block) => block.type === 'toolCall')
+      ) {
+        lastAssistantIndex = index
+        break
+      }
+    }
+    if (lastAssistantIndex === -1) return []
+    const assistant = this._state.messages[lastAssistantIndex]
+    if (!assistant || assistant.role !== 'assistant') return []
+    const toolCalls = assistant.content.filter((block) => block.type === 'toolCall')
+    const existingIds = new Set<string>()
+    for (let index = lastAssistantIndex + 1; index < this._state.messages.length; index += 1) {
+      const message = this._state.messages[index]
+      if (message?.role === 'toolResult') existingIds.add(message.toolCallId)
+    }
+    const repaired: ToolResultMessage[] = []
+    for (const call of toolCalls) {
+      if (existingIds.has(call.id)) continue
+      const synthetic: ToolResultMessage = {
+        role: 'toolResult',
+        toolCallId: call.id,
+        toolName: call.name,
+        content: [
+          {
+            type: 'text',
+            text: 'Tool execution was interrupted before a result was recorded.'
+          }
+        ],
+        details: undefined,
+        isError: true,
+        timestamp: Date.now()
+      }
+      await this.processSafely({ type: 'message_start', message: synthetic })
+      await this.processSafely({ type: 'message_end', message: synthetic })
+      await this.processSafely({
+        type: 'tool_execution_end',
+        toolCallId: call.id,
+        toolName: call.name,
+        result: { content: synthetic.content, details: undefined, isError: true },
+        isError: true,
+        durationMs: 0
+      })
+      repaired.push(synthetic)
+    }
+    return repaired
+  }
+
   private async handleRunFailure(error: unknown, aborted: boolean): Promise<void> {
+    const repaired = await this.repairPendingToolResults()
     const failureMessage: AssistantMessage = {
       role: 'assistant',
       content: [{ type: 'text', text: '' }],
@@ -365,10 +446,10 @@ export class Agent {
       errorMessage: error instanceof Error ? error.message : String(error),
       timestamp: Date.now()
     }
-    await this.processEvents({ type: 'message_start', message: failureMessage })
-    await this.processEvents({ type: 'message_end', message: failureMessage })
-    await this.processEvents({ type: 'turn_end', message: failureMessage, toolResults: [] })
-    await this.processEvents({ type: 'agent_end', messages: [failureMessage] })
+    await this.processSafely({ type: 'message_start', message: failureMessage })
+    await this.processSafely({ type: 'message_end', message: failureMessage })
+    await this.processSafely({ type: 'turn_end', message: failureMessage, toolResults: repaired })
+    await this.processSafely({ type: 'agent_end', messages: [...this.currentRunMessages] })
   }
 
   private finishRun(): void {
@@ -393,6 +474,7 @@ export class Agent {
       case 'message_end':
         this._state.streamingMessage = undefined
         this._state.messages.push(event.message)
+        this.currentRunMessages.push(event.message)
         break
 
       case 'tool_execution_start': {
