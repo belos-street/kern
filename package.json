@@ -1,6 +1,6 @@
 {
   "name": "kern",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -9,18 +9,18 @@
   "scripts": {
     "cli": "bun run packages/cli/src/cli.ts",
     "dev": "bun run packages/cli/src/cli.ts",
-    "test": "bun test packages evals/runner",
+    "test": "bun test packages evals/runner scripts/check-spec-first.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint packages evals",
-    "format": "oxfmt --write packages evals",
-    "format:check": "oxfmt --check packages evals",
+    "lint": "oxlint packages evals scripts",
+    "format": "oxfmt --write packages evals scripts",
+    "format:check": "oxfmt --check packages evals scripts",
     "eval": "bun run evals/runner/run.ts",
     "eval:quick": "bun run evals/runner/run.ts --quick",
     "eval:validate": "bun run evals/runner/run.ts --validate",
     "check": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run eval:validate"
   },
   "devDependencies": {
-    "@types/bun": "latest",
+    "@types/bun": "^1.5.0",
     "oxfmt": "^0.75.0",
     "oxlint": "^1.90.0",
     "typescript": "^7.0.2"

@@ -1,6 +1,6 @@
 {
   "name": "@kern/cli",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "bin": {
     "kern": "./src/cli.ts"
@@ -14,6 +14,8 @@
   "dependencies": {
     "@kern/agent": "workspace:*",
     "@kern/ai": "workspace:*",
+    "@kern/mcp": "workspace:*",
+    "@kern/tools": "workspace:*",
     "@kern/tui": "workspace:*"
   }
 }

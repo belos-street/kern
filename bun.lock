@@ -5,7 +5,7 @@
     "": {
       "name": "kern",
       "devDependencies": {
-        "@types/bun": "latest",
+        "@types/bun": "^1.5.0",
         "oxfmt": "^0.75.0",
         "oxlint": "^1.90.0",
         "typescript": "^7.0.2",
@@ -13,30 +13,46 @@
     },
     "packages/agent": {
       "name": "@kern/agent",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "dependencies": {
         "@kern/ai": "workspace:*",
       },
     },
     "packages/ai": {
       "name": "@kern/ai",
-      "version": "0.2.0",
+      "version": "1.0.0",
     },
     "packages/cli": {
       "name": "@kern/cli",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "bin": {
         "kern": "./src/cli.ts",
       },
       "dependencies": {
         "@kern/agent": "workspace:*",
         "@kern/ai": "workspace:*",
+        "@kern/mcp": "workspace:*",
+        "@kern/tools": "workspace:*",
         "@kern/tui": "workspace:*",
+      },
+    },
+    "packages/mcp": {
+      "name": "@kern/mcp",
+      "version": "1.0.0",
+      "devDependencies": {
+        "@kern/agent": "workspace:*",
+      },
+    },
+    "packages/tools": {
+      "name": "@kern/tools",
+      "version": "1.0.0",
+      "devDependencies": {
+        "@kern/agent": "workspace:*",
       },
     },
     "packages/tui": {
       "name": "@kern/tui",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "dependencies": {
         "ink": "8.0.0",
         "react": "19.3.1",
@@ -55,6 +71,10 @@
     "@kern/ai": ["@kern/ai@workspace:packages/ai"],
 
     "@kern/cli": ["@kern/cli@workspace:packages/cli"],
+
+    "@kern/mcp": ["@kern/mcp@workspace:packages/mcp"],
+
+    "@kern/tools": ["@kern/tools@workspace:packages/tools"],
 
     "@kern/tui": ["@kern/tui@workspace:packages/tui"],
 
