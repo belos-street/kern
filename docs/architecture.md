@@ -10,16 +10,18 @@
 
 ### Monorepo（Bun Workspaces）
 
-本项目已经是 monorepo：根目录 `package.json` 声明了 `"workspaces": ["packages/*"]`，内含四个 workspace 包：
+本项目已经是 monorepo：根目录 `package.json` 声明了 `"workspaces": ["packages/*"]`，内含六个 workspace 包：
 
 - `@kern/ai`（`packages/ai`）：无任何运行时依赖。
 - `@kern/agent`（`packages/agent`）：依赖 `"@kern/ai": "workspace:*"`。
 - `@kern/tui`（`packages/tui`）：React Ink 纯视图包，仅本包含运行时依赖 `ink` 与 `react`（不依赖其他 workspace 包）。
-- `@kern/cli`（`packages/cli`）：依赖 `"@kern/ai"`、`"@kern/agent"`、`"@kern/tui"`（均为 `workspace:*`），通过 `@kern/tui` 间接使用视图组件，不直接 import `ink` / `react`。
+- `@kern/tools`（`packages/tools`）：可选工具包（`glob` / `ls` / `grep` / `web_fetch` / `todo_write`），只 type import `@kern/agent`，零运行时依赖。
+- `@kern/mcp`（`packages/mcp`）：极简 MCP stdio 客户端与 `AgentTool` 适配，只 type import `@kern/agent`，零运行时依赖。
+- `@kern/cli`（`packages/cli`）：依赖 `"@kern/ai"`、`"@kern/agent"`、`"@kern/tui"`、`"@kern/tools"`、`"@kern/mcp"`（均为 `workspace:*`），通过 `@kern/tui` 间接使用视图组件，不直接 import `ink` / `react`。
 
 Bun 安装后会在各包的 `node_modules/@kern/` 下放指向兄弟包的软链接；`tsconfig.json` 的 `paths` 也直接映射到源码 `src/index.ts`，所以改底层源码无需先 build 就能生效。这与 PI 官方 monorepo（`packages/ai`、`packages/agent`、`packages/coding-agent` 等）的组织方式一致。
 
-后续专用组件**应该**作为新的 workspace 包加入，而不是塞进现有包：例如可选工具包（`packages/tools`：grep / glob / git / web-fetch）、MCP 客户端包、权限审批或 Git 快照扩展包（以 `cli` 为宿主的插件包）。通用原则与拆分边界见 [docs/upgrade/README.md](./upgrade/README.md)。
+后续专用组件**应该**作为新的 workspace 包加入，而不是塞进现有包；通用原则与拆分边界见 [docs/upgrade/README.md](./upgrade/README.md)。
 
 规约：
 
@@ -159,9 +161,9 @@ JSONL 文件结构：
 - `compaction.ts` 纯函数：`estimateTextTokens` / `estimateMessageTokens` / `estimateMessagesTokens`（CJK 约 1 token/字，其它字符约 3.5 字符/token）、`renderTranscriptForSummary`（工具输出每条截 2000 字符、总预算 = 模型窗口 25% token × 3.5 换算字符后与 24,000 取小、最低 2,000；按码点截断避免切断 surrogate；更早消息省略）、`SUMMARIZE_SYSTEM_PROMPT`、`SUMMARY_MAX_TOKENS = 2048`。
 - 写入路径用同步 `appendFileSync`，**先写盘成功再更新内存**（写盘失败不改 `entries` / `leafId`）；向 v1 会话文件追加 `compaction` / `custom` 前会把 header 首行升级为 `version: 2`。
 
-### 4.2 工具（`src/tools/`）
+### 4.2 工具（`src/tools/` + `@kern/tools`）
 
-所有工具接收 `cwd` 工厂化，相对路径相对 `cwd` 解析（`resolveToolPath`）；失败通过 `throw` 交给 Agent Loop 转成错误结果。
+所有工具接收 `cwd` 工厂化，相对路径相对 `cwd` 解析（`resolveToolPath`）；失败通过 `throw` 交给 Agent Loop 转成错误结果。CLI 默认工具集 = 核心 4 工具（`cli/src/tools/`）+ 可选工具（`@kern/tools`）+ MCP 工具 + 扩展工具；工具合并时检测重名并报错。`todo_write` 通过 `TodoStore` 写入当前会话 `custom` entry（`customType: 'todo'`），恢复会话时注入当前 todo 到 system prompt。
 
 | 工具 | 参数 | 行为 |
 | --- | --- | --- |
@@ -169,12 +171,18 @@ JSONL 文件结构：
 | `write` | `path`, `content` | 自动建父目录并覆盖写入 |
 | `edit` | `path`, `oldText`, `newText`, `replaceAll?` | 精确字符串替换；`oldText` 必须唯一（否则需 `replaceAll: true`）；用 `replace(fn)` / `split-join` 避免 `$` 替换语义 |
 | `bash` | `command`, `timeout?`（秒） | `bash -c` 在 `cwd` 执行；捕获 stdout / stderr / exit code；默认 120s 超时，可被 `AbortSignal` kill；输出超 30k 字符截断；非零退出 / 超时 / 中止 `isError: true` |
+| `glob`（`@kern/tools`） | `pattern`, `path?` | `Bun.Glob.scanSync` 查文件，路径排序，最多 500 条 |
+| `ls`（`@kern/tools`） | `path?` | 列目录，目录名加 `/` 后缀，按名称排序，最多 500 条 |
+| `grep`（`@kern/tools`） | `pattern`, `path?`, `glob?` | 优先系统 `rg`（参数数组、10s 超时），不可用时 `node:fs` 递归 + `RegExp` 回退；最多 200 条 / 20k 字符 |
+| `web_fetch`（`@kern/tools`） | `url` | 仅 `http/https`，15s 超时，HTML 经 `htmlToText` 转可读文本，输出上限 30k 字符 |
+| `todo_write`（`@kern/tools`） | `todos: Array<{ id?, content, status }>` | 校验 content 非空与 status（`pending/in_progress/completed`），写入会话 `custom` entry 并返回格式化清单 |
 
 ### 4.3 System Prompt（`src/system-prompt.ts`）
 
 - 固定基础规则按启用的工具名条件生成（例如有 `bash` 才提示用它跑命令 / 测试）。
 - `Available tools:` 列出工具名与描述首行。
 - `<cwd>...</cwd>` 与 `AGENTS.md`：`loadContextFiles(cwd)` 从 cwd 逐级向上到文件系统根查找 `AGENTS.md`，跳过空文件，按「根目录 → … → cwd」顺序返回；`buildSystemPrompt` 把每份渲染成独立 `<project_instructions path="...">` 块（父级通用规则在前、子级更具体规则在后），显式 `contextFiles` 覆盖自动发现结果。**v1 限制/风险**：会一直找到文件系统根，可能读到 `$HOME/AGENTS.md` 或 `/AGENTS.md`；不做大小上限与内容转义，应只信任本机可见目录；后续可加 git root 边界 / 大小截断。
+- `extraSections?`：CLI 在基础 prompt 后追加扩展的 `appendSystemPrompt`、Skills 清单（`renderSkillIndex`）与当前 todo 提示（`formatTodoPrompt`）；Skills 只注入 name/description/路径，不自动读全文；`/skill:<name>` 在 CLI / TUI 侧展开为一条 user message（`SKILL.md` 全文 + `User args: ...`）。
 
 ### 4.4 AgentSession（`src/agent-session.ts`）
 
@@ -202,17 +210,20 @@ JSONL 文件结构：
 
 ```
 @kern/tui (packages/tui)：React Ink 纯视图组件 + mountTuiApp（封装 Ink render）
-  - src/components/{app,chat-view,editor-input,spinner,status-footer,thinking-block}.tsx  纯视图组件（测试就近）
-  - src/state/editor-input-reducer.ts  输入按键纯函数归约器（可独立单测）
+  - src/components/{app,chat-view,markdown-text,confirm-panel,editor-input,spinner,status-footer,thinking-block}.tsx  纯视图组件（测试就近）
+  - src/state/{editor-input-reducer,markdown,editor-input-layout,overlay-scroll,editor-focus-animation}.ts  纯函数归约 / Markdown 解析 / 布局与滚动
   - src/{index,mount,test-utils,types}.ts  包出口、Ink 挂载封装、测试辅助与共享视图类型
   ↑ workspace 依赖（@kern/cli 只依赖 @kern/tui，不直接 import react / ink）
+@kern/tools (packages/tools)：可选工具包 glob / ls / grep / web_fetch / todo_write（仅 type import @kern/agent）
+@kern/mcp (packages/mcp)：极简 stdio MCP 客户端 + AgentTool 适配器（仅 type import @kern/agent）
 @kern/cli：
   - src/interactive/adapter.ts         AgentEvent → ChatBlock[] 不可变归约（T2 自举产物）
   - src/interactive/stats-provider.ts  Token / CH 缓存命中率 / 上下文占比纯函数（T1 自举产物）
-  - src/interactive/controller.ts      InteractiveController 纯 TS 控制器（不依赖 React，可单测）
+  - src/interactive/controller.ts      InteractiveController 纯 TS 控制器（不依赖 React，可单测），含 confirm / /skill:
   - src/modes/interactive-mode.ts      TTY 挂载 @kern/tui、非 TTY 回落 print、30ms 合帧更新
-  - src/extensions/runner.ts           ExtensionRunner：工具聚合 / onBeforeToolCall 短路 / setStatus（T4 自举产物）
-  - src/extensions/loader.ts           显式 --extension 路径加载 + 可选 --trust-project-extensions 自动发现 .kern/extensions
+  - src/extensions/{types,runner,loader}.ts  ExtensionAPI / 事件 hooks 聚合 / 工具与 prompt 扩展 / 加载器
+  - src/tools/{index,extended}.ts      核心 4 工具 + 可选工具组合
+  - src/{skills,skills-format,todo-store,mcp}.ts  Skills 发现与展开 / todo custom entry / .kern/mcp.json 运行时
 ```
 
 关键契约与真实 PTY 实测踩坑结论：
@@ -229,7 +240,9 @@ JSONL 文件结构：
   1. **CI 环境变量陷阱**：Ink 8 `resolveInteractiveOption` 检测到 `CI=true` 时，即使 stdout 是 TTY 也默认走非交互缓存分支（界面只在退出 unmount 时一次性写出来）。`mountTuiApp` 显式传 `interactive: true` 覆盖（因为上层已做 TTY 门槛）。
   2. **粘贴 / 同批字节合并**：Ink 8 把同一批到达的 `"/plugins\r"` 合并成单个 `input` 字符串（`key.return=false`）。`EditorInput` 用 `stateRef` 同步镜像最新输入，按键处理收敛到纯函数 `editor-input-reducer.ts`，并对 `input` 内的 `\r`/`\n` 拆分提交（首段接上当前缓冲立即 `onSubmit`）。
   3. **进程收尾**：`mountTuiApp` 传 `exitOnCtrlC: false` 让快捷键走我们自己的中断/退出逻辑；CLI 入口 `import.meta.main` 最后显式 `process.exit(exitCode)`（`main()` 本身仍返回退出码供测试），防止残留句柄让 TUI 退出后进程挂住。
-- **扩展契约（`ExtensionAPI`）**：扩展文件默认导出 `factory(api)`，可调用 `api.registerTool(tool)`、`api.onBeforeToolCall(handler)`（首个 `block: true` 短路，支持可选 `terminate`）、`api.setStatus(key, text | undefined)`（更新状态栏第二行扩展标签并触发 `onChange` 刷新 UI）。加载来源：可重复传的 `--extension <path>`（显式指定，始终加载）+ `<cwd>/.kern/extensions/` 下非 `.test.` 的 `.ts/.tsx/.js/.mjs` 文件（按文件名排序，**默认关闭自动发现**，只有显式传 `--trust-project-extensions` 才加载，避免在陌生仓库执行任意 TS 代码）。CLI 把扩展工具合并进内置工具，并在 `agentOptions.beforeToolCall` 中先查 `--max-turns` 护栏再跑 `runner.runBeforeToolCall`，因此 print / JSON / TUI 三种模式共享同一套插件机制。`--max-turns` 语义为允许前 N 轮工具正常执行（`turnCount > maxTurns` 才拦截第 N+1 次工具请求），退出码 `2`。
+- **扩展契约（`ExtensionAPI`）**：扩展文件默认导出 `factory(api)`，支持 `registerTool`、`onBeforeToolCall`（兼容旧接口）、`on(event, handler)`（`before_tool_call` / `after_tool_call` / `context` / `session_start` / `turn_end` / `agent_end`）、`setStatus`、`appendEntry(customType, data)`、`appendSystemPrompt(text)`、`confirm(title, detail?)` 与只读 `cwd`。注册顺序聚合：before 首个 block 短路、after 顺序叠加覆盖结果、context 顺序变换并传数组副本；单个 handler 异常写 stderr 并继续，不中断循环。重名扩展工具在 load 时抛错；CLI 合并核心工具 / 可选工具 / MCP 工具 / 扩展工具时也检查重名。`appendEntry` 写入当前 `sessionRef.sessionManager` 的 custom entry（`/new` / `/fork` 自动跟随）；`appendSystemPrompt` 收集的区段与 todo 提示在 `AgentSession` 每次 `prompt()` 前刷新 system prompt（`promptSections`）并追加。`confirm` 在交互模式绑定 `InteractiveController.confirm`（TUI 确认浮层：Enter/Y 允许、Esc/N 拒绝、Ctrl+C 中断；未绑定时写 warning 并返回 `false`）。示例 `examples/extensions/protect-env.ts` 演示 `before_tool_call` 启发式拦截 `.env` / `.env.*`（`.env.example` 除外；bash 按 token 检查 `.env` 文件名，属提示性硬拦截而非安全边界）。加载来源：`--extension <path>` + 可选 `--trust-project-extensions` 自动发现 `.kern/extensions/`（默认关闭）。`--max-turns` 语义仍为允许前 N 轮工具正常执行，CLI 的 `beforeToolCall` 先查护栏再跑扩展拦截，print / JSON / TUI 共享。
+- **TUI Markdown 与确认浮层**：`parseMarkdown` / `parseInline` 为纯函数（标题、围栏代码块、无序/有序列表、粗体/斜体/行内代码、段落合并），`MarkdownText` 用 Ink `<Text>` 渲染并接入 `ChatView` assistant 文本块；`ConfirmPanel` 在 `controller.getViewState().confirm` 非空时显示，输入框禁用，`onConfirm(true/false)` 回传 `controller.resolveConfirm`。print 模式仍输出原始文本，避免破坏管道。
+- **Skills 与 MCP 接入**：`discoverSkills` 扫描 `<cwd>/.kern/skills/*/SKILL.md` 与 `<cwd>/.agents/skills/*/SKILL.md`（`.kern` 优先，坏文件警告跳过），`renderSkillIndex` 注入 system prompt，`expandSkillCommand` 在 CLI `-p` / TUI `/skill:<name>` 中展开为 user message；CLI 默认工具含 `@kern/tools` 五项，`.kern/mcp.json` 的 `servers` 启动 `McpStdioClient` 并适配为 `AgentTool`，启动失败只告警并跳过，退出 `finally` 关闭全部 client。
 
 ## 5. 设计决策记录
 
@@ -240,7 +253,7 @@ JSONL 文件结构：
 | 工具参数真源 | JSON Schema + 手写子集校验 | 与 Provider 协议一致；零依赖；严格校验让模型自己修正参数 |
 | 工具并发 | 预检串行、执行并发、结果消息按源顺序 | `beforeToolCall` 看到稳定的上下文；落盘顺序可重放；UI 能按完成顺序实时展示 |
 | 取消 | 全链路 `AbortSignal` | Provider fetch / 工具子进程 / Agent 循环统一取消；abort 也走正常 `error` 事件与生命周期 |
-| 会话格式 | JSONL + `id/parentId` | 与 PI session v3 兼容的最小字段集；后续树形分支 / fork 不需要迁移格式 |
+| 会话格式 | JSONL + `id/parentId` | 与 PI 会话树思路对齐的 v2 最小字段集（`SESSION_VERSION = 2`）；树形分支 / fork 不需要迁移格式 |
 | 持久化时机 | AgentSession 监听 `message_end` 同步追加 | 消息是唯一事实来源；流式中间态不落盘；恢复时直接回灌消息 |
 | 错误响应持久化 | 不落盘 error/aborted 助手消息；`convertToLlm` 统一过滤不可回放助手消息 | 恢复会话与后续请求都不会把失败 / 半截响应重新发给模型，Provider 无需各自兜底 |
 | 依赖 | 零运行时依赖 | 极简学习项目，HTTP / SSE / JSON Schema 校验均手写，方便对照 PI 的复杂度从哪里来 |
@@ -263,11 +276,12 @@ JSONL 文件结构：
 | `packages/coding-agent/src/core/session-manager.ts` | `packages/cli/src/session-manager.ts` |
 | `packages/coding-agent/src/core/agent-session.ts` | `packages/cli/src/agent-session.ts` |
 | `packages/coding-agent/src/core/system-prompt.ts` | `packages/cli/src/system-prompt.ts` |
-| `packages/coding-agent/src/core/tools/{read,write,edit,bash}.ts` | `packages/cli/src/tools/{read,write,edit,bash}.ts` |
+| `packages/coding-agent/src/core/tools/{read,write,edit,bash}.ts` | `packages/cli/src/tools/{read,write,edit,bash}.ts`（核心 4 工具）+ `packages/tools/src/*`（`@kern/tools` 可选工具 glob/ls/grep/web_fetch/todo_write） |
 | `packages/coding-agent/src/modes/print-mode.ts` | `packages/cli/src/print-mode.ts` |
-| `packages/tui/src/components/*`（PI 自研差分终端组件） | `packages/tui/src/components/{app,chat-view,editor-input,spinner,status-footer,thinking-block}.tsx`（Ink 纯视图实现） |
+| `packages/tui/src/components/*`（PI 自研差分终端组件） | `packages/tui/src/components/{app,chat-view,markdown-text,confirm-panel,editor-input,spinner,status-footer,thinking-block}.tsx`（Ink 纯视图实现） |
 | `packages/coding-agent/src/modes/interactive/*` | `packages/cli/src/{interactive/controller.ts,modes/interactive-mode.ts}`（纯 TS 控制器 + 挂载层） |
-| `packages/coding-agent/src/core/extensions/*`（PI 扩展运行时） | `packages/cli/src/extensions/{runner.ts,loader.ts}`（最小扩展宿主） |
+| `packages/coding-agent/src/core/extensions/*`（PI 扩展运行时） | `packages/cli/src/extensions/{types.ts,runner.ts,loader.ts}`（精简扩展宿主：事件 hooks / appendEntry / appendSystemPrompt / confirm） |
+| `packages/coding-agent/src/core/mcp/*`（概念对照） | `packages/mcp/src/{client,adapter,schema}.ts`（极简 stdio MCP 客户端与 AgentTool 适配） |
 
 > 注：Kern 把 `agent-loop.ts` 中的工具执行子系统拆为同目录内部模块 `packages/agent/src/tool-execution.ts`（不从包入口导出），循环与流式响应仍在 `agent-loop.ts`。
 
@@ -278,4 +292,4 @@ JSONL 文件结构：
 1. [插件系统 Extensions](upgrade/plugin-system.md)：宿主在 `cli` 的 `src/extensions/`，聚合 `beforeToolCall` / `afterToolCall` / `transformContext`。
 2. [TUI 与交互模式](upgrade/tui.md)：新增 workspace 包 `@kern/tui`（`packages/tui`），`cli` 增加交互模式。
 3. [会话分支与 Compaction](upgrade/session-compaction.md)：扩展 `SessionEntry` 与上下文重建算法，用现有 `transformContext` / `state.messages` 注入压缩结果。
-4. [其它常用功能](upgrade/more-features.md)：`@kern/tools`（grep/glob）、MCP 插件、审批扩展、Skills 渐进加载、RPC 模式等（原生 Anthropic 等其它协议 Provider 明确不做，见 D15）。
+4. [其它常用功能](upgrade/more-features.md)：1.0 已落地精简版 `@kern/tools`（glob/ls/grep/web_fetch/todo_write）、Skills、`@kern/mcp`、TUI Markdown/confirm 与 SDK 导出；未实现的审批扩展、RPC 模式等见 [not-doing.md](upgrade/not-doing.md) 与 [release-1.0.md](upgrade/release-1.0.md)（原生 Anthropic 等其它协议 Provider 明确不做，见 D15）。

@@ -72,12 +72,12 @@
 
         <details>
           <summary><strong>问 7：</strong>第一版会话文件里已经有 <code>id</code> 和 <code>parentId</code>，为什么作者说它是“树”而不是一条链？</summary>
-          <p><strong>答：</strong>因为 <code>SessionManager</code> 内部维护了 <code>leafId</code> 和 <code>setLeaf()</code>，可以把叶指针切回任意历史节点。之后 <code>appendMessage</code> 的新节点 <code>parentId</code> 就指向那个旧节点，在同一个文件里长出分叉，旧分支不会被删。只是 CLI 第一版还没暴露“切换叶子”的界面命令。</p>
+          <p><strong>答：</strong>因为 <code>SessionManager</code> 内部维护了 <code>leafId</code> 和 <code>setLeaf()</code>，可以把叶指针切回任意历史节点。之后 <code>appendMessage</code> 的新节点 <code>parentId</code> 就指向那个旧节点，在同一个文件里长出分叉，旧分支不会被删。1.0 已提供 <code>/tree</code> 查看 entry id、<code>/branch &lt;entryId&gt;</code> 切换叶子、<code>/fork</code> 复制分支与 <code>/compact</code> 压缩。</p>
         </details>
 
         <details>
           <summary><strong>问 8：</strong>我们之后要做 TUI、权限审批、MCP 工具接入，按项目原则应该改 <code>agentLoop</code> 加插件机制吗？</summary>
-          <p><strong>答：</strong>不该。应该学 PI 的做法：<code>agentLoop</code> 保持纯净，扩展宿主放在 <code>cli</code> 层（未来插件用 <code>ExtensionRunner</code>）。审批和 MCP 都只用现有挂点就能实现：审批用 <code>beforeToolCall</code> 组合函数，MCP 只是把远端工具包装成 <code>AgentTool</code> 放进工具列表；TUI 只是订阅 <code>AgentEvent</code> 做界面渲染。内核不需要知道它们存在。</p>
+          <p><strong>答：</strong>不该。应该学 PI 的做法：<code>agentLoop</code> 保持纯净，扩展宿主放在 <code>cli</code> 层（1.0 已实现精简 <code>ExtensionRunner</code> hooks 与 <code>protect-env</code> 示例）。审批和 MCP 都只用现有挂点就能实现：审批用 <code>beforeToolCall</code> 组合函数，MCP 只是把远端工具包装成 <code>AgentTool</code> 放进工具列表（1.0 已实现精简 <code>@kern/mcp</code>）；TUI 只是订阅 <code>AgentEvent</code> 做界面渲染。内核不需要知道它们存在。</p>
         </details>
 
         <h2>接下来怎么进阶？（按这条路走下去）</h2>
@@ -89,7 +89,7 @@
 
         <div class="callout success">
           <div class="callout-title">🎉 恭喜你读完了 Kern 第一版源码课！</div>
-          <p>如果你愿意，下一课我们可以一起动手实现路线图里的第一个里程碑（比如「<code>--continue</code> 会话恢复 + 最小插件系统 ExtensionRunner」），带着真实需求再读一遍源码，学得最牢。</p>
+          <p>1.0 已实现 <code>--continue</code>、TUI、compaction/分支、精简扩展 hooks、<code>@kern/tools</code>、Skills、<code>@kern/mcp</code> 与 KernBench 评测集；下一步可以按 <a href="../upgrade/release-1.0.md">docs/upgrade/release-1.0.md</a> / <a href="../upgrade/not-doing.md">not-doing.md</a> 的边界继续做个人扩展练习，带着真实需求再读一遍源码，学得最牢。</p>
         </div>
       </section>
     </main>

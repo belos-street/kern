@@ -1,6 +1,6 @@
 # P3 冻结项拆分：工作包与可执行切片
 
-> 定位：P3 全部为**冻结 / 可选**，当前不排期。本文把 P3 拆成可独立交付的小切片，标注依赖、涉及包、规模、建议执行方式与验收要点，方便以后按需解冻单个切片。
+> 定位：P3 全部为**冻结 / 可选**。**2026-12-31 更新：1.0 已按 [release-1.0.md](./release-1.0.md) 完成高性价比精简切片（A1/A2/A4/A5-lite/A6a、B1/B2/B3 + web_fetch/todo_write + B5/B6、C1/C2/C3-lite、D2、E2）；其余切片继续冻结或不做。** 本文保留各切片拆分、依赖、涉及包、规模、建议执行方式与验收要点，方便以后按需解冻；裁剪结论见 [not-doing.md](./not-doing.md)。
 > 原则不变：不污染 `@kern/ai` / `@kern/agent`；能放 `cli` 或新 workspace 包的绝不进内核；不内置原生 Anthropic 等协议 Provider（D15）。
 > 解冻任一跨文件 / 跨包切片前，仍按 `spec-first` 在 `docs/changes/<change-id>/` 写三层文档；纯函数 / 单组件小切片（标「可 dogfood」）优先按 `dogfood-self-evolution` 流程派给 Kern + OpenCode Go 实现。
 

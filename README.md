@@ -2,12 +2,12 @@
 
 > 按 [PI（earendil-works/pi）](https://github.com/earendil-works/pi) 的分层架构与事件契约重建的极简实现：**`ai` → `agent` → `cli`** 三层单向依赖，帮助逐个文件对照学习 PI 的设计。
 >
-> 状态：当前版本已实现（322 条测试）。包含三层内核、`React Ink` 交互 TUI、最小扩展运行时（`ExtensionRunner`）、上下文压缩与会话分支（`/compact` `/fork` `/branch` `/tree`）、`--continue` 会话续跑与向上查找 `AGENTS.md`、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏，以及端到端能力评测集 KernBench（`evals/`）。
+> 状态：Kern 1.0 功能已实现（415 条测试）。包含三层内核、`React Ink` 交互 TUI（含最小 Markdown 渲染与确认浮层）、扩展 hooks（事件聚合 / `appendEntry` / `appendSystemPrompt` / `confirm` / `protect-env` 示例）、`@kern/tools` 可选工具（glob / ls / grep / web_fetch / todo_write）、Skills 发现与 `/skill:`、极简 stdio MCP 客户端、上下文压缩与会话分支（`/compact` `/fork` `/branch` `/tree`）、`--continue` 会话续跑与向上查找 `AGENTS.md`、本地模型与思考流支持、`--max-turns` / `SIGINT` 自举安全护栏，以及端到端能力评测集 KernBench（`evals/`）。
 > 旧 v0.1 钩子/插件草案归档在分支 `archive/v0.1-draft`（已推送远端）。
 >
 > 🐶 **项目特色开发模式**：最基础的核心层（`ai` 协议、`agent` 循环、`cli` 会话与工具）先打底夯实；**后续添砖加瓦的功能（TUI、事件归约、扩展插件等）采用 dogfooding（自举）方式实现——用 Kern 自己驱动本地模型来写 Kern 的新代码，完成后调用强模型进行 review 并提出修改，形成自改进闭环**（执行方案见 [docs/upgrade/tui.md](docs/upgrade/tui.md) 第八节「Dogfooding 自改进执行计划」）。
 >
-> 📖 新手入门教程：[docs/teaching/index.html](docs/teaching/index.html)（浏览器直接打开的离线 HTML） · 🚀 升级路线：[docs/upgrade/README.md](docs/upgrade/README.md) · 🧪 能力评测：[docs/evals.md](docs/evals.md) · 🤖 AI 协作入口：[AGENTS.md](AGENTS.md)
+> 📖 新手入门教程：[docs/teaching/index.html](docs/teaching/index.html)（浏览器直接打开的离线 HTML） · 🚀 升级路线：[docs/upgrade/README.md](docs/upgrade/README.md) · 📦 1.0 范围与进度：[docs/upgrade/release-1.0.md](docs/upgrade/release-1.0.md) · 🧪 能力评测：[docs/evals.md](docs/evals.md) · 🤖 AI 协作入口：[AGENTS.md](AGENTS.md)
 
 ## 架构
 
@@ -31,18 +31,53 @@
 | | `src/agent.ts` | `Agent`：状态、`subscribe`、`prompt` / `continue` / `steer` / `followUp` / `abort` |
 | `@kern/cli` | `src/session-manager.ts` | JSONL v2 + `id/parentId` 会话树：message / compaction / custom / opaque unknown、恢复、fork、list |
 | | `src/compaction.ts` | 压缩摘要纯函数：token 粗估、transcript 渲染（预算/截断）、摘要消息与 prompt |
-| | `src/tools/*` | `read` / `write` / `edit` / `bash` 内置工具 |
-| | `src/system-prompt.ts` | 基础规则 + 工具清单 + cwd + 从 cwd 向上查找并注入多份 `AGENTS.md`（根→cwd） |
+| | `src/tools/*` | `read` / `write` / `edit` / `bash` 核心工具 + `extended.ts` 组合可选工具 |
+| | `src/system-prompt.ts` | 基础规则 + 工具清单 + cwd + 向上查找的 `AGENTS.md` + 扩展/Skills/todo 额外区段 |
 | | `src/agent-session.ts` | `AgentSession`：Agent + 持久化 + 工具 + prompt |
 | | `src/print-mode.ts` | print（文本，支持 `--thinking` / `--show-tools`）与 JSON 输出 |
-| | `src/interactive/{adapter,stats-provider,controller}.ts` | 事件归约、Token/缓存/上下文统计与纯 TS 交互控制器 |
+| | `src/interactive/{adapter,stats-provider,controller}.ts` | 事件归约、Token/缓存/上下文统计与纯 TS 交互控制器（含 `confirm` 与 `/skill:`） |
 | | `src/modes/interactive-mode.ts` | 交互模式入口（TTY 挂载 Ink，非 TTY 自动回落 print） |
-| | `src/extensions/{runner,loader}.ts` | `ExtensionRunner` 最小扩展宿主（工具 / `beforeToolCall` / `setStatus`）与加载器 |
+| | `src/extensions/{types,runner,loader}.ts` | 扩展 API / 事件 hooks 聚合 / 工具与 prompt 扩展 / 加载器 |
+| | `src/skills.ts`、`src/skills-format.ts` | 项目 Skills 发现与 `/skill:` 纯函数展开 |
+| | `src/mcp.ts`、`src/todo-store.ts` | `.kern/mcp.json` 运行时加载与 MCP 工具接入；session todo custom entry 读写 |
 | | `src/cli.ts` | 命令行入口与参数解析 |
-| `@kern/tui`（React Ink 视图包） | `src/components/{app,chat-view,editor-input,spinner,status-footer,thinking-block}.tsx`、`src/state/editor-input-reducer.ts` | 纯 props 驱动的视图组件与输入归约；只有本包依赖 `ink` / `react` |
 | | `src/env.ts` | 零依赖 `.env` / `.env.local` 加载（不覆盖 shell 环境变量） |
+| `@kern/tools` | `src/{glob,ls,grep,web-fetch,html-to-text,todo}.ts` | 可选工具包：glob / ls / grep / web_fetch / todo_write，零运行时依赖，仅 type import `@kern/agent` |
+| `@kern/mcp` | `src/{client,adapter,types}.ts` | 极简 stdio JSON-RPC MCP 客户端与 `AgentTool` 适配，零运行时依赖 |
+| `@kern/tui`（React Ink 视图包） | `src/components/{app,chat-view,markdown-text,confirm-panel,editor-input,spinner,status-footer,thinking-block}.tsx`、`src/state/{editor-input-reducer,markdown}.ts` | 纯 props 驱动的视图组件、Markdown 解析渲染与输入归约；只有本包依赖 `ink` / `react` |
 
 更细的契约、事件顺序与设计取舍见 [docs/architecture.md](docs/architecture.md)。
+
+## 扩展、Skills、MCP 与可选工具
+
+- **扩展 hooks**：通过 `--extension <path>`（或 `--trust-project-extensions` 加载 `.kern/extensions/`）加载扩展；支持 `registerTool`、`on('before_tool_call' | 'after_tool_call' | 'context' | 'session_start' | 'turn_end' | 'agent_end')`、`appendEntry`、`appendSystemPrompt`、`confirm`、`setStatus`。示例：`examples/extensions/protect-env.ts`（启发式拦截 `.env` / `.env.*` 写编辑与含 `.env` 文件名的 bash token，非安全边界）。
+- **Skills**：扫描 `<cwd>/.kern/skills/*/SKILL.md` 与 `<cwd>/.agents/skills/*/SKILL.md`，只把 name/description/路径注入 system prompt；`/skill:<name> [args]`（TUI 或 `-p`）把 SKILL.md 全文展开为一条 user message。
+- **MCP**：在 `<cwd>/.kern/mcp.json` 写 `{ "servers": { "name": { "command": "...", "args": [...], "env": {...} } } }`，启动时通过 stdio JSON-RPC 加载 `tools/list` 并适配为普通 `AgentTool`；`tools/call` 结果回填模型，退出时清理子进程；单个 server 失败只告警跳过。
+- **可选工具**：CLI 默认启用 `@kern/tools` 的 `glob` / `ls` / `grep` / `web_fetch` / `todo_write`；`todo_write` 写入会话 `custom` entry（`todo`）并在恢复时注入 system prompt。
+- **TUI**：assistant 文本用最小 Markdown 子集渲染（标题/粗体/斜体/行内代码/代码块/列表），可用 `--no-markdown` 或 `KERN_MARKDOWN=0` 关闭；扩展 `confirm` 显示确认浮层（Enter/Y 允许，Esc/N 拒绝，Ctrl+C 中断；`-p` / `--json` 未绑定时返回 false 并告警）。
+
+## SDK 用法
+
+```ts
+import { AgentSession, SessionManager } from '@kern/cli'
+import { createModels, openaiCompatibleModel, openaiCompatibleProvider } from '@kern/ai'
+
+const config = { baseUrl: 'http://127.0.0.1:1234/v1', apiKey: '' }
+const provider = openaiCompatibleProvider(config)
+const models = createModels([provider])
+const model = openaiCompatibleModel('qwen/qwen4-35b-a3b', config)
+const session = new AgentSession({
+  cwd: process.cwd(),
+  model,
+  streamFn: (m, ctx, options) => models.stream(m, ctx, options),
+  sessionManager: SessionManager.inMemory(process.cwd())
+})
+await session.prompt('你好')
+console.log(session.messages)
+session.dispose()
+```
+
+> SDK 使用前提：当前六个 workspace 包均为 `private`（不发布 npm），仓库内脚本通过 `tsconfig.json` 的 `paths` 解析 `@kern/*`；在仓库外独立目录使用时，需要自行配置等价的 `paths` / link，或在 monorepo 内运行。
 
 ## 快速开始
 
@@ -110,7 +145,7 @@ KERN_MODEL=deepseek-v4.1-flash
 ```bash
 cd packages/cli && bun link
 
-kern -v                       # 查看版本号（如 kern 0.2.0）
+kern -v                       # 查看版本号（如 kern 1.0.0）
 kern -tui                     # 直接进入交互 TUI（别名：-i / --interactive / --tui；TTY 下直接 kern 也进 TUI）
 kern -tui --local             # 一键切本地 LM Studio（默认 qwen/qwen4-35b-a3b，不发送云端 API Key）
 kern -tui --choose            # 启动时用 Radio 选择页选模型与思考档位（↑↓ 选择 · Tab 切换分组 · Enter 开始 · Esc 退出）
@@ -211,14 +246,15 @@ bun run cli -i \
 
 扩展宿主是 `cli` 里的 `ExtensionRunner`（`packages/cli/src/extensions/`），**`@kern/agent` 和 `@kern/ai` 代码零改动**：
 - 放置位置：把扩展文件放进项目的 `.kern/extensions/*.ts`（默认不自动加载，需要显式加 `--trust-project-extensions`），或用 `--extension <路径>` 显式指定（可重复多个，始终允许）。
-- 扩展写法：默认导出一个 `factory(api)` 函数，可用三个 API：
+- 扩展写法：默认导出一个 `factory(api)` 函数，可用 API：
   - `api.registerTool(tool)`：注册自定义工具（并入模型可用工具列表，`/tools` 可见）；
-  - `api.onBeforeToolCall(handler)`：拦截危险工具调用（返回 `{ block: true, reason }`，首个 block 短路，支持 `terminate`）；
+  - `api.on('before_tool_call' | 'after_tool_call' | 'context' | 'session_start' | 'turn_end' | 'agent_end', handler)`（兼容旧 `onBeforeToolCall`）：事件聚合与拦截，首个 block 短路，支持 `terminate`；
+  - `api.appendEntry(customType, data)`、`api.appendSystemPrompt(text)`、`api.confirm(title, detail?)` 与 `api.cwd`；
   - `api.setStatus(key, text)`：往 TUI 状态栏写一小段状态文本（传 `undefined` 移除）。
 - 最小示例（仓库自带 `examples/extensions/hello-status.ts`，注册状态栏文本和一个 `get_current_time` 工具）：
 
 ```ts
-import type { ExtensionFactory } from './packages/cli/src/extensions/runner.ts'
+import type { ExtensionFactory } from '@kern/cli'
 
 const extension: ExtensionFactory = (api) => {
   api.setStatus('my-ext', 'my-ext: ready')
@@ -265,7 +301,7 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 - **队列与中断**：`steer`（当前回合结束后注入）与 `followUp`（Agent 本应停止时注入）双队列；`AbortSignal` 全链路取消。
 - **工具执行**：`execute(toolCallId, params, signal, onUpdate)`；并行执行、结果按助手消息里的源顺序落盘；`beforeToolCall` / `afterToolCall` 钩子；`terminate` 提前结束；输出被 `length` 截断时整批工具判失败。
 - **会话持久化**：JSONL 文件 + 带头部与 `id/parentId` 的 entry 树；按 active branch 重建上下文。
-- **Harness 最小集**：`AgentSession`、四个内置工具、`system-prompt`（从 cwd 向上收集 `AGENTS.md`）、print / JSON 模式。
+- **Harness 最小集**：`AgentSession`、核心 4 工具 + `@kern/tools` 5 个可选工具、`system-prompt`（从 cwd 向上收集 `AGENTS.md` + Skills/todo/扩展区段）、print / JSON 模式。
 
 当前版本刻意简化 / 未包含（按层对照 PI）：
 
@@ -274,7 +310,7 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 | 几十家 Provider、模型目录、OAuth、images/classifier | 单个 OpenAI-compatible 适配器 + faux |
 | system prompt 分段与工具声明写入 transcript（`sections` / `toolsAdded` / `toolsRemoved`） | `{ systemPrompt, messages, tools }` 独立字段，请求时组装 |
 | `pi-tui`、交互模式 | 基于 React Ink 的极简 TUI（思考折叠、工具卡片、双行状态栏、steer、Esc 中断、斜杠命令） |
-| extensions / skills / prompt templates / themes / packages | 最小扩展运行时（`registerTool` / `onBeforeToolCall` / `setStatus`）；skills/themes/packages 未含 |
+| extensions / skills / prompt templates / themes / packages | 精简扩展 hooks（事件聚合 / appendEntry / appendSystemPrompt / 轻量 confirm / protect-env 示例）+ Skills 发现与 `/skill:`；prompt templates / themes / packages 不包含 |
 | compaction / branch_summary / context_edit / fork / RPC | 已实现空闲 compaction + `/compact`（JSONL v2）、`/fork` `/branch` `/tree`、`--continue`；`model_change` / `branch_summary` / `label` 仅 reserved，飞行中压缩未做 |
 | pi-schema（完整 JSON Schema 校验与类型转换） | 手写 JSON Schema 子集校验，严格类型不做转换 |
 | thinking level / max tokens 等模型能力矩阵 | 仅透传 `maxTokens` / `temperature` |
@@ -294,13 +330,14 @@ Kern 采用一种有意的开发方式（dogfooding / self-improvement）：
 
 ```bash
 bun run check        # typecheck + lint + format:check + test + eval:validate
-bun test packages evals/runner    # 322 条测试（含 TUI、compaction、--continue 与 evals runner 纯函数）
+bun test packages evals/runner    # packages 383 + evals/runner 29 = 412 条（含 TUI、compaction、新包与评测 runner）
+bun run test                     # 全量 415 条（含 scripts/check-spec-first.test.ts 3 条）
 bun run typecheck
 bun run lint
 bun run format
 ```
 
-测试覆盖：事件流；JSON Schema 校验；OpenAI-compatible SSE 解析（文本 / thinking / 工具调用 / 错误 / abort / 请求体转换）；faux Provider；Agent Loop（事件顺序、并行/串行、hooks、terminate、截断、steer/followUp、错误、abort）；Agent 类；SessionManager（新建 / 恢复 / 内存 / 分支 / 损坏文件）；四个内置工具；system prompt；AgentSession；print/JSON 模式；`.env` 解析与优先级；CLI 端到端（本地 mock OpenAI 服务、会话恢复、DEFAULT_MODEL 与 `--no-api-key`、`--list-models`）；evals 任务校验 / 轨迹指标 / 评分聚合 / 脱敏 / auth proxy 与 mock server。教程 3 个示例脚本已实际跑通验证。
+测试覆盖：事件流；JSON Schema 校验；OpenAI-compatible SSE 解析（文本 / thinking / 工具调用 / 错误 / abort / 请求体转换）；faux Provider；Agent Loop（事件顺序、并行/串行、hooks、terminate、截断、steer/followUp、错误、abort、异常补偿与工具配对规范化）；Agent 类；SessionManager（新建 / 恢复 / 内存 / 分支 / 损坏文件）；核心 4 工具 + `@kern/tools` 工具；system prompt；AgentSession（compaction / 取消 / todo 动态注入）；print/JSON 模式；`.env` 解析与优先级；扩展 hooks / Skills / MCP；TUI Markdown / confirm 浮层；CLI 端到端（本地 mock OpenAI 服务、会话恢复、DEFAULT_MODEL 与 `--no-api-key`、`--list-models`）；evals 任务校验 / 轨迹指标 / 评分聚合 / 脱敏 / auth proxy 与 mock server。教程示例脚本已实际跑通验证。
 
 ## 能力评测（KernBench）
 
@@ -313,7 +350,7 @@ bun run eval -- --mock --split dev # 确定性 reliability 任务（无需真实
 bun run eval -- --split all        # 完整 dev + holdout（真实模型经本地 auth proxy，Key 不进 bash 环境）
 ```
 
-真实 API Key 只存在于 runner / 本地代理内存，CLI 只拿到本地 proxy URL + `--no-api-key`；落盘产物统一脱敏。`evals/results/` 已 gitignore，基线摘要放 `evals/baselines/`（首份基线：`deepseek-v4.1-flash` 16/16）。
+真实 API Key 只存在于 runner / 本地代理内存，CLI 只拿到本地 proxy URL + `--no-api-key`；落盘产物统一脱敏。`evals/results/` 已 gitignore，基线摘要放 `evals/baselines/`（基线口径：`deepseek-v4.1-flash` 真实模型任务 14/14 + mock reliability 2/2，合计 16/16）。
 
 ## 目录结构
 
@@ -322,9 +359,11 @@ kern/
 ├── packages/
 │   ├── ai/       @kern/ai
 │   ├── agent/    @kern/agent
-│   ├── cli/      @kern/cli（含扩展宿主与交互控制器）
-│   └── tui/      @kern/tui（React Ink 纯视图组件，ink/react 依赖隔离于此）
-├── examples/extensions/     # 示例扩展（hello-status.ts）
+│   ├── cli/      @kern/cli（含扩展宿主、Skills/MCP 接线与交互控制器）
+│   ├── tui/      @kern/tui（React Ink 纯视图组件，ink/react 依赖隔离于此）
+│   ├── tools/    @kern/tools（glob/ls/grep/web_fetch/todo_write 可选工具）
+│   └── mcp/      @kern/mcp（极简 stdio MCP 客户端）
+├── examples/extensions/     # 示例扩展（hello-status.ts、protect-env.ts）
 ├── evals/                   # KernBench 能力评测：runner / mocks / tasks（不是 workspace 包）
 ├── docs/
 │   ├── architecture.md        # 当前架构契约 + SVG 架构图（assets/architecture.svg）
@@ -343,12 +382,12 @@ kern/
 
 完整插件化方案、优先级与包拆分原则见 [docs/upgrade/README.md](docs/upgrade/README.md)；按功能、状态与对应文档整理的总大纲见 [docs/upgrade/outline.md](docs/upgrade/outline.md)。概要：
 
-- **M4**：M4a 已完成（`--continue`、`AGENTS.md` 向上查找）；M4b 插件系统完整化与 M4c `@kern/tools` / Skills 属 P3 冻结可选（`ExtensionRunner` 最小版已存在）
+- **M4**：M4a 已完成（`--continue`、`AGENTS.md` 向上查找）；M4b/M4c 按 1.0 精简版完成（扩展 hooks / protect-env / confirm、`@kern/tools`、Skills、`/skill:`）；完整扩展治理与 `--tools` / Prompt Templates 等暂缓
 - ~~**M5a（已实现）**~~：新包 `@kern/tui` 基于 React Ink 的交互 TUI（依赖隔离、思考折叠、双行状态栏）+ 最小 `ExtensionRunner`（已用 dogfooding 方式完成，见 `docs/upgrade/tui.md` 第八节复盘）
 - ~~**M5b（已完成）**~~：compaction 上下文压缩（`/compact` + 自动阈值）与会话树分支（`/fork` `/branch` `/tree`）
 - ~~**M4a（已完成）**~~：`--continue` 恢复当前目录最近会话、`AGENTS.md` 向上查找注入（token footer 已在此前完成）
-- **M6**：MCP 客户端插件（P3 冻结可选）
-- **M7**：RPC 模式与更完整的 SDK 导出、system prompt 写入 transcript
+- **M6**：MCP 精简 stdio 客户端已完成（`.kern/mcp.json` 接入与清理）；HTTP/resources 等不做
+- **M7**：D2 SDK 导出整理已完成；RPC 模式、会话导出、system prompt 写入 transcript 暂缓
 
 > **协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点；明确不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider，其它模型通过兼容网关或翻译层接入。
 

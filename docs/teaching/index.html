@@ -41,6 +41,10 @@
           <p><strong>路线 A · 我只有 30 分钟（只想看懂核心原理）</strong>：按顺序读第 <a href="01-agent-intuition.html">01 章（直觉）</a> → <a href="02-architecture-monorepo.html">02 章（三层地图）</a> → <a href="04-agent-package.html">04 章（agent 循环）的 4.2 节 runLoop</a>，然后直接看 <a href="07-self-test.html">07 章自测</a>。</p>
           <p style="margin-bottom:0;"><strong>路线 B · 我要真吃透并能改代码（推荐，约 3 小时分散看）</strong>：从第 <a href="00-quickstart.html">00 章</a> 开始顺序读，每读完一层源码就去终端跑对应的示例脚本，最后做完第 06 章的 4 个练习。</p>
         </div>
+        <div class="callout tip" style="margin-bottom:0;">
+          <div class="callout-title">📌 1.0 更新说明</div>
+          <p>教程正文保留第一版源码导读，但仓库已实现 1.0 特性：TUI（Markdown 渲染 + confirm 浮层）、compaction / `/fork` `/branch` `/tree`、`--continue` 与向上查找 `AGENTS.md`、精简扩展 hooks + `protect-env`、`@kern/tools`（glob/ls/grep/web_fetch/todo_write）、Skills + `/skill:`、`@kern/mcp` 最小 MCP 客户端。与当前源码不一致处请以 <a href="../architecture.md">docs/architecture.md</a> 与源码为准（例如 CLI 默认工具为核心 4 个 + 可选 5 个；`agent-loop.ts` 已拆出 `tool-execution.ts`；支持 `--no-markdown` 关闭 Markdown）。</p>
+        </div>
       </div>
 
       <h2>一、先跑一条命令热身（30 秒）</h2>

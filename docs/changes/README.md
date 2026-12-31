@@ -28,3 +28,4 @@ docs/changes/<YYYYMMDD-kebab主题>/
 - `20261229-m4a-continue-agents-context/`：M4a 会话实用化：`-c` / `--continue` 恢复当前目录最近会话（损坏跳过/互斥/无历史新建提示）、`AGENTS.md` 从 cwd 向上到根收集并按根→cwd 注入 system prompt。
 - `20261229-agent-tool-execution-split/`：拆分 `@kern/agent` 工具执行子系统为同目录内部模块 `tool-execution.ts`（保持扁平目录、公开 API 与行为不变）。
 - `20261229-agent-evals/`：KernBench Agent 能力评测集 v0：根目录 `evals/` 黑盒 runner、本地 auth proxy、mock provider、沙箱与隐藏 verify、16 个种子任务（13 dev + 3 holdout / 6 quick）与首份基线。
+- `20261231-kern-1.0/`：Kern 1.0 必须功能：精简扩展 hooks / `protect-env` / 轻量 confirm、`@kern/tools`（glob/ls/grep/web_fetch/todo_write）+ Skills + `/skill:`、`@kern/mcp` 最小 stdio MCP、TUI Markdown 渲染、SDK 导出整理与 1.0.0 版本收尾。

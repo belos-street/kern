@@ -7,7 +7,7 @@
 
 `kern` 是一个**模仿 PI（earendil-works/pi）架构的极简版 coding agent 学习项目**：
 
-- 用 Bun workspaces 组织三层包：`@kern/ai`（LLM 边界）→ `@kern/agent`（状态与循环）→ `@kern/cli`（最小 harness）。
+- 用 Bun workspaces 组织三层内核 + 外层包：`@kern/ai`（LLM 边界）→ `@kern/agent`（状态与循环）→ `@kern/cli`（harness）+ `@kern/tui`（纯视图）/ `@kern/tools`（可选工具）/ `@kern/mcp`（stdin/stdout MCP 客户端）。
 - 目标是逐层对照 PI 源码学习，**保持内核极小、扩展放外层、尽量插件化**。
 - 旧 v0.1「钩子管线 + 插件内核」草案已归档在分支 `archive/v0.1-draft`（commit `281546f`），不在 `main` 维护。
 
@@ -21,9 +21,9 @@
   2. 写完代码后**必须先运行 `bun run format`**，然后运行 `bun run format:check` 确认格式通过。
   3. 完工前必须运行 **`bun run check`**（含 typecheck + lint + format:check + test），**不允许只跑自己新写的 `bun test` 就交差**。
 - **测试**：`bun:test`（测试文件就近放在各包 `src/` 下，命名 `*.test.ts`）
-- **运行时依赖**：**0 个**（HTTP / SSE / JSON Schema 子集校验均手写，不随意引入 npm 运行时依赖）
-- **包依赖方向**：`@kern/cli` → `@kern/agent` → `@kern/ai`（只准向下依赖）
-- **路径别名**：`@kern/ai`、`@kern/agent`（`tsconfig.json` `paths` 指向 `packages/*/src/index.ts`）
+- **运行时依赖**：产品内核 **0 个**（HTTP / SSE / JSON Schema 子集校验均手写，不随意引入 npm 运行时依赖）；仅 `@kern/tui` 使用 `ink` + `react`
+- **包依赖方向**：`@kern/cli` → `@kern/agent` → `@kern/ai`、`@kern/cli` → `@kern/tui` / `@kern/tools` / `@kern/mcp`（只准向下依赖；`tools` / `mcp` 仅 type import `@kern/agent`）
+- **路径别名**：`@kern/ai`、`@kern/agent`、`@kern/cli`、`@kern/tui`、`@kern/tools`、`@kern/mcp`（`tsconfig.json` `paths` 指向 `packages/*/src/index.ts`）
 
 ## 三、常用命令
 
@@ -31,9 +31,10 @@
 bun install                     # 安装并链接 workspace 包
 bun run check                   # 一键跑 typecheck + lint + format:check + test
 bun run typecheck               # tsc --noEmit
-bun run lint                    # oxlint packages
-bun run format                  # oxfmt --write packages
-bun test packages               # 运行全部单元/集成测试
+bun run lint                    # oxlint packages evals scripts
+bun run format                  # oxfmt --write packages evals scripts
+bun test packages evals/runner scripts/check-spec-first.test.ts  # 全部测试（415 条 = packages 383 + evals/runner 29 + scripts 3）
+bun run test                    # 等价于上一行（见 package.json）
 
 # 运行 CLI（.env 自动加载）
 bun run cli -p "<prompt>"                                  # 文本输出（默认用 .env 的 DEFAULT_MODEL）
@@ -60,7 +61,11 @@ kern -tui --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-ap
 | --- | --- |
 | `packages/ai/` | LLM 边界：类型、事件流、`Models`、JSON Schema 校验、OpenAI-compatible / faux Provider |
 | `packages/agent/` | 内核：`Agent`、`agentLoop` / `runAgentLoop`、`AgentEvent`、队列与工具执行 |
-| `packages/cli/` | 最小 harness：`SessionManager`、4 个内置工具、`system-prompt`、`AgentSession`、print/JSON、CLI、`.env` |
+| `packages/cli/` | harness：`SessionManager`、核心 4 工具 + 可选工具组合、Skills、MCP 接线、`system-prompt`、`AgentSession`、print/JSON、TUI 控制器、CLI、`.env` |
+| `packages/tui/` | React Ink 纯视图组件（聊天/Markdown/confirm/输入/状态栏/选择器） |
+| `packages/tools/` | `@kern/tools` 可选工具：`glob` / `ls` / `grep` / `web_fetch` / `todo_write` |
+| `packages/mcp/` | `@kern/mcp` 极简 stdio JSON-RPC 客户端与 `AgentTool` 适配 |
+| `evals/` | KernBench 能力评测集（不是 workspace 包） |
 | `docs/` | **唯一项目文档目录**（不要用 `doc/`）：架构、教学 HTML、升级路线、变更记录与模板 |
 | `.agents/` | AI 协作体系：`rules/`（行为规则）/ `workflows/`（流程）/ `skills/`（通用技能）/ `memory/decisions.md` |
 | `scripts/` | 工程辅助脚本（如 `check-spec-first.mjs`） |
@@ -125,6 +130,8 @@ kern -tui --base-url http://127.0.0.1:1234/v1 --model qwen/qwen4-35b-a3b --no-ap
 | [upgrade/session-compaction.md](docs/upgrade/session-compaction.md) | 会话树分支 / fork / compaction 压缩演进方案 |
 | [upgrade/more-features.md](docs/upgrade/more-features.md) | 其它常用功能：扩展工具包、MCP、审批、skills、第二 Provider、RPC 等 |
 | [upgrade/p3-breakdown.md](docs/upgrade/p3-breakdown.md) | P3 冻结项细分工作包：A1~A8 扩展 / B1~B8 工具与 Skills / C1~C4 MCP / D1~D3 RPC-SDK / E1~E3 TUI（依赖、规模、验收） |
+| [upgrade/not-doing.md](docs/upgrade/not-doing.md) | 个人学习定位下明确不做 / 暂缓的企业级功能清单：作用、企业级理由、我们不做理由与重新考虑条件 |
+| [upgrade/release-1.0.md](docs/upgrade/release-1.0.md) | Kern 1.0 发布范围、当前进度、必须完成 / 可选加分 / 明确不进 1.0 与发布检查清单 |
 
 ### 变更与模板
 

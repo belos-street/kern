@@ -22,7 +22,7 @@
     <rect x="44" y="104" width="832" height="124" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
     <text x="64" y="136" font-size="16" font-weight="700" fill="#1d4ed8" font-family="'SFMono-Regular', Consolas, monospace">@kern/cli</text>
     <text x="64" y="160" font-size="13" font-weight="600" fill="#1e3a8a">Harness 产品层</text>
-    <text x="64" y="182" font-size="11.5" fill="#334155">会话 / 内置工具(4) / 提示词</text>
+    <text x="64" y="182" font-size="11.5" fill="#334155">会话 / 核心工具(4)+可选工具(5) / 提示词</text>
     <text x="64" y="200" font-size="11.5" fill="#334155">交互宿主 · 扩展宿主</text>
 
     <g fill="#ffffff" stroke="#93c5fd" stroke-width="1.2">
@@ -34,7 +34,7 @@
     <g font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">
       <text x="306" y="156">AgentSession</text>
       <text x="464" y="156">SessionManager</text>
-      <text x="622" y="156">ExtensionRunner</text>
+      <text x="622" y="156">ExtensionRunner（hooks/confirm）</text>
       <text x="780" y="156" font-size="12.5">Print / JSON / TUI</text>
     </g>
     <g font-size="11" fill="#475569" text-anchor="middle">
@@ -140,12 +140,13 @@
     </g>
 
     <text x="934" y="426" font-size="11" fill="#7e22ce">← cli 挂载与传 props；→ 回调给 controller</text>
+    <text x="934" y="446" font-size="11" fill="#7e22ce">@kern/tools（glob/ls/grep/web_fetch/todo_write）· @kern/mcp（stdio MCP）</text>
 
     <!-- 右下：分层与扩展边界说明 -->
     <rect x="916" y="432" width="288" height="244" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
     <text x="934" y="462" font-size="13.5" font-weight="700" fill="#0f172a">扩展与边界铁律</text>
     <g font-size="11.5" fill="#334155">
-      <text x="934" y="490">• ExtensionRunner 宿主在 cli</text>
+      <text x="934" y="490">• ExtensionRunner（hooks/confirm） 宿主在 cli</text>
       <text x="934" y="514">• agentOptions.beforeToolCall 组合</text>
       <text x="934" y="536">  扩展钩子与 --max-turns 护栏</text>
       <text x="934" y="564">• 扩展来源：.kern/extensions/</text>

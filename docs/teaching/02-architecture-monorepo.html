@@ -65,7 +65,7 @@
             <g font-family="-apple-system, 'PingFang SC', sans-serif">
               <rect x="60" y="14" width="660" height="88" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
               <text x="80" y="44" font-size="16" font-weight="700" fill="#1d4ed8">packages/cli  →  @kern/cli（harness 产品层）</text>
-              <text x="80" y="72" font-size="13" fill="#334155">AgentSession · SessionManager · 4 个工具 · system prompt · print/json · .env 配置</text>
+              <text x="80" y="72" font-size="13" fill="#334155">AgentSession · SessionManager · 核心 4 工具 + @kern/tools · system prompt · print/json · .env 配置</text>
 
               <path d="M390 104 V138" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#arrDep)"/>
               <text x="405" y="126" font-size="12" fill="#475569">import 依赖（只能用下层的能力）</text>
@@ -88,7 +88,7 @@
         <p>规定依赖方向只有 <code>cli → agent → ai</code>，相当于立下一条铁律：<strong>下层永远不许知道上层的存在</strong>。</p>
         <ul>
           <li>如果 <code>agentLoop</code> 里直接写了 <code>console.log("正在读文件...")</code>（引用了 CLI 层的输出方式），那明天你想做一个网页版界面（不显示终端文字，而是显示气泡）时，就得去改内核循环！</li>
-          <li>正确的做法：<code>agent</code> 只喊一声 <code>emit({ type: 'tool_execution_start', ... })</code>。终端 CLI 听到后打印成文字，未来的 TUI 听到后画成卡片，网页版听到后变成气泡——<strong>内核一行都不用改</strong>。</li>
+          <li>正确的做法：<code>agent</code> 只喊一声 <code>emit({ type: 'tool_execution_start', ... })</code>。终端 CLI 听到后打印成文字，TUI 订阅事件后画成卡片，网页版听到后变成气泡——<strong>内核一行都不用改</strong>。</li>
         </ul>
         <p>这也是我们后续做 TUI、插件系统“不污染内核”的全部秘密（详见仓库的 <code>docs/upgrade/</code>）。</p>
 
@@ -101,7 +101,7 @@
         <p>后续专用组件非常适合拆成新的 workspace 包（PI 官方就是这么干的）：</p>
         <ul>
           <li><code>packages/tui</code>（<code>@kern/tui</code>）：放终端渲染、按键处理、界面组件。<code>cli</code> 依赖它来做交互模式，<code>agent</code> 完全不用知道它存在。</li>
-          <li><code>packages/tools</code>（<code>@kern/tools</code>）：放扩展工具（grep、glob、git、web 搜索）。默认 CLI 只带 4 个核心工具，扩展工具按需加。</li>
+          <li><code>packages/tools</code>（<code>@kern/tools</code>）：可选工具包（glob / ls / grep / web_fetch / todo_write），1.0 起 CLI 默认接入这些工具；核心 4 工具仍在 <code>packages/cli/src/tools/</code>。</li>
           <li>插件类包（如 MCP 客户端、Git 快照扩展、审批扩展）：也能独立成包，或者先放在 <code>cli</code> 的 <code>extensions/</code> 目录里。</li>
         </ul>
 
@@ -113,7 +113,7 @@
           <tr><td>2</td><td><code>packages/ai/src/event-stream.ts</code></td><td>131</td><td><code>EventStream</code>（整个类读完）</td></tr>
           <tr><td>3</td><td><code>packages/ai/src/models.ts</code></td><td>64</td><td><code>Models.stream</code></td></tr>
           <tr><td>4</td><td><code>packages/agent/src/types.ts</code></td><td>192</td><td><code>AgentTool</code>、<code>AgentEvent</code>、<code>AgentLoopConfig</code></td></tr>
-          <tr><td>5</td><td><code>packages/agent/src/agent-loop.ts</code></td><td>698</td><td><strong>只先读</strong> <code>runAgentLoop</code> 和 <code>runLoop</code>（约前 240 行里的主流程），工具并行细节回头再读</td></tr>
+          <tr><td>5</td><td><code>packages/agent/src/agent-loop.ts</code> + <code>tool-execution.ts</code></td><td>290 + 420</td><td><strong>只先读</strong> <code>runAgentLoop</code> 和 <code>runLoop</code>（主循环约 290 行），工具并行细节在 <code>tool-execution.ts</code> 回头再读</td></tr>
           <tr><td>6</td><td><code>packages/agent/src/agent.ts</code></td><td>431</td><td><code>prompt</code>、<code>steer</code>、<code>processEvents</code></td></tr>
           <tr><td>7</td><td><code>packages/cli/src/agent-session.ts</code></td><td>124</td><td>构造函数与 <code>persistMessage</code></td></tr>
           <tr><td>8</td><td><code>packages/cli/src/session-manager.ts</code></td><td>221</td><td><code>appendMessage</code>、<code>getBranch</code>、<code>buildMessages</code></td></tr>

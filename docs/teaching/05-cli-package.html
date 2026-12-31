@@ -40,7 +40,7 @@
           <strong>学完这章你能做到：</strong>
           <ul style="margin:4px 0 0;">
             <li>理解 Session（会话）持久化为什么用 JSONL 一行一条，以及为什么按 <code>id/parentId</code> 存成树</li>
-            <li>知道四个内置工具各自的设计细节和踩坑点</li>
+            <li>知道核心 4 个内置工具（以及 <code>@kern/tools</code> 可选工具）各自的设计细节和踩坑点</li>
             <li>清楚从你在终端敲下 <code>bun run cli -p "..."</code> 到屏幕上出现文字，完整走过了哪些函数</li>
           </ul>
         </div>
@@ -92,10 +92,10 @@
           <li><strong>追加极快且不怕中途崩</strong>：写新消息只需在文件末尾加一行（<code>appendFileSync</code>）。如果是普通 JSON 大数组，每次追加都得改倒数第二个字符的括号，程序崩了就整个文件解析失败！</li>
           <li><strong>天然按时间有序</strong>：按行从上到下读就是事情发生的顺序。</li>
         </ul>
-        <p>每条记录（entry）都有 <code>id</code> 和 <code>parentId</code>（父亲 id）。为什么不是简单的一维数组？为了<strong>分支</strong>：如果你回到第 3 句话重新问了一个不同的问题，新的第 4 句话的 <code>parentId</code> 指向第 3 句，旧的分支照样留在文件里没丢。第一版的 CLI 只做了单分支顺序追加（新消息总是挂在当前 <code>leafId</code> 后面），但格式已经为未来做好准备了。</p>
+        <p>每条记录（entry）都有 <code>id</code> 和 <code>parentId</code>（父亲 id）。为什么不是简单的一维数组？为了<strong>分支</strong>：如果你回到第 3 句话重新问了一个不同的问题，新的第 4 句话的 <code>parentId</code> 指向第 3 句，旧的分支照样留在文件里没丢。1.0 的 CLI 已支持 <code>/fork</code>、<code>/branch &lt;entryId&gt;</code>、<code>/tree</code>、<code>/compact</code> 与 <code>--continue</code>；新消息仍挂在当前 <code>leafId</code> 后面，格式从一开始就为分支做好了准备。</p>
         <p>读这几个方法就通了：<code>create</code>（新建文件写 header）→ <code>open</code>（读所有行恢复内存）→ <code>appendMessage</code>（追加并落盘）→ <code>getBranch</code>（从 leaf 顺藤摸瓜找 parent 走到根）→ <code>buildMessages</code>（把 branch 上的 <code>message</code> 提出来给模型用）。</p>
 
-        <h2>5.3 四个内置工具：看看工程上的小心思</h2>
+        <h2>5.3 核心 4 个内置工具：看看工程上的小心思</h2>
         <table>
           <tr><th>工具文件</th><th>干什么</th><th>值得学习的细节</th></tr>
           <tr><td><code>tools/read.ts</code>（75 行）</td><td>读文本文件</td><td>输出带行号（<code>1\t内容</code>，模型引用行号方便）；支持 <code>offset</code> / <code>limit</code> 只读一段，防止一个大文件撑爆模型上下文；单行超 2000 字符截断</td></tr>
@@ -109,7 +109,7 @@
         <ol>
           <li>基础规则（按启用了哪些工具条件拼接，比如有 bash 才写“用 bash 跑测试”，最后加“保持简洁”）；</li>
           <li>工具清单（<code>- 工具名: 描述第一行</code>）和工作目录 <code>&lt;cwd&gt;</code>；</li>
-          <li>项目说明文件：如果工作目录下存在 <code>AGENTS.md</code>，读出来包在 <code>&lt;project_instructions&gt;</code> 标签里塞进提示词。</li>
+          <li>项目说明文件：从工作目录逐级向上收集非空 <code>AGENTS.md</code>（根→cwd），分别包在 <code>&lt;project_instructions&gt;</code> 标签里塞进提示词。</li>
         </ol>
 
         <p>再看 <code>agent-session.ts</code>（124 行），它把 <code>Agent</code> 和 <code>SessionManager</code> 粘在一起的机制<strong>简单到只有一件事</strong>：</p>
@@ -140,7 +140,7 @@ this.unsubscribe = this.agent.subscribe((event) => {
               <li>出错时往 stderr 写 <code>Error: ...</code> 并返回 <code>exitCode = 1</code>，方便脚本判断成功失败。</li>
             </ul>
           </li>
-          <li><code>cli.ts</code>（245 行）：纯手写参数解析 <code>parseArgs</code>（零依赖！就是遍历数组用 <code>switch (token)</code> 识别 <code>--model</code>、<code>--base-url</code> 等参数）；然后组装 <code>openaiCompatibleProvider</code> → <code>createModels</code> → <code>AgentSession</code> → <code>runPrintMode</code>。</li>
+          <li><code>cli.ts</code>（1.0 已约 770 行）：纯手写参数解析 <code>parseArgs</code>（零依赖！就是遍历数组用 <code>switch (token)</code> 识别 <code>--model</code>、<code>--base-url</code> 等参数）；1.0 还负责 Skills 展开、扩展 hooks、<code>.kern/mcp.json</code> 加载、可选工具组合与 <code>--continue</code>，再组装 <code>openaiCompatibleProvider</code> → <code>createModels</code> → <code>AgentSession</code> → 模式分发。</li>
           <li><code>env.ts</code>（64 行）：解析 <code>.env</code> 文件。重点：<strong>默认不覆盖已经存在的环境变量</strong>（所以终端里 <code>export</code> 的设置优先于 <code>.env</code>）。</li>
         </ul>
 

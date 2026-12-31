@@ -118,3 +118,22 @@
 - **结论**：建立 `evals/`（不放入 `packages/`、不新建 workspace 包）作为端到端 Agent 能力评测集，v0 含 16 个任务（13 dev + 3 holdout，6 quick，2 个 mock reliability 任务），黑盒调用 `bun --no-env-file <cli> --json ... -- <prompt>`。真实模型 API Key 只存在 runner / 本地 auth-injecting proxy 内存，CLI 只拿到 `--base-url http://127.0.0.1:<port>/v1 --no-api-key`；proxy 注入 `Authorization` 与 OpenCode `x-opencode-session`。沙箱使用临时目录 + git baseline + 文件快照（覆盖 Agent 已 commit / ignored 变更）+ scrubbed env + 临时 HOME / `KERN_SESSION_DIR`；`verify.ts` 禁止静态 import workspace 并使用动态路径。评分输出 `pass@1` / `anyPassAtTrials` / 分类别通过率 / 效率与 failureKind；`eval:validate` 纳入 `bun run check`，真实模型评测不进 check。首份基线 `evals/baselines/kernbench-v0-deepseek-v4.1-flash.json`（16/16 通过，2026-12-30）。
 - **理由**：评测工具与数据集独立于产品包依赖图，黑盒 CLI 才能测到“模型 + harness”整体；本地代理从根上避免 `bash` 工具通过 `env` 读取真实 Key，同时不改产品代码；`--no-env-file` + `KERN_DISABLE_ENV_FILES=1` 阻止 Bun / CLI 自动加载 fixture `.env`；全零 usage 启发式避免本地模型缺失 usage 时误报失败（`requiresUsage` 任务跳过单列）。
 - **日期**：2026-12-30
+
+## D20 · Kern 1.0 功能范围落地（扩展 hooks / 工具与 Skills / MCP / TUI Markdown / SDK）
+
+- **结论**：按个人使用 + 学习定位完成 1.0 必须功能，不引入企业级边界：`packages/cli/src/extensions/{types,runner,loader}.ts` 支持 `on(event)` 聚合（before / after / context / session_start / turn_end / agent_end）、`appendEntry`、`appendSystemPrompt`、轻量 `confirm` 与 `protect-env` 示例；新增 `@kern/tools`（glob / ls / grep / web_fetch / todo_write，零运行时依赖）并默认接入 CLI，todo 持久化到 session `custom` entry；新增 Skills 发现（`.kern/skills` 优先 `.agents/skills`）与 `/skill:` 展开；新增 `@kern/mcp` 极简 stdio JSON-RPC 客户端 + `.kern/mcp.json` 接入与退出清理；TUI 增加最小 Markdown 渲染（`parseMarkdown` / `MarkdownText`）与确认浮层；`@kern/cli` 整理公开 SDK 导出；六个 workspace 包版本统一升到 `1.0.0`。测试 415 pass / 0 fail（含两轮 review 修订回归），KernBench v0（DeepSeek V4.1 Flash）真实模型 14/14 + mock reliability 2/2 复跑通过。
+- **理由**：这些功能直接服务于 Agent 核心原理学习（hooks 组合、工具契约、prompt/上下文组装、外部工具协议、流式渲染）与个人日常体验；未引入权限策略引擎、完整 MCP 协议面、扩展治理矩阵、运行时模型切换等企业级/低收益功能（见 `docs/upgrade/not-doing.md`）。先纯函数切片（Markdown 解析、skills-format、htmlToText）采用强模型测试契约 + 内部 Agent 实现并 review，其余跨层/异步/控制器接线由强模型直接完成。
+- **日期**：2026-12-31
+
+
+## D21 · 1.0 Review 缺陷修复与回归门禁
+
+- **结论**：按 `REVIEW-1.0.md` 修复 9 个 P1 与主要 P2/P3：`agentLoop` 异常闭合流、`afterToolCall` 隔离与工具配对规范化（`tool-pairs.ts`）、`bash` 进程组清理与流式限长、auto-compact abort 不再发正式 prompt、compact 超时覆盖 `streamFn` Promise、`ctx.confirm` 与 `session.abort`/Ctrl+C 联动、MCP `close()` 超时强杀与 CLI 全链路清理、`--continue` 先校验后建会话并跳过空壳/坏 compaction、Markdown `--no-markdown`/`KERN_MARKDOWN=0` 开关；同时修复 Provider 永不 throw/tool_calls 合并/回放跳过、schema 原型链与 enum、todo 动态 prompt、非 TTY 模式回落与 max-turns、session_start 时序、protect-env/grep/web_fetch 边界、spec-first 脚本校验与文档矛盾。测试由 378 增至 407，第 2 轮复核修复后共 415 pass；基线需在干净提交后重跑。
+- **理由**：这些问题集中在异常生命周期、取消传播、子进程清理与会话配对不变量，直接影响个人日常使用；修复均保持 `ai`/`agent`/`cli`/`tui` 分层与零新增运行时依赖，不引入企业级范围。
+- **日期**：2026-12-31
+
+## D22 · 1.0 复核回归修复（factory appendEntry / 启动 confirm / 失败消息累进 / bash SIGKILL / spec-first 点号）
+
+- **结论**：修复复核发现的 2 个回归 + 3 个残留：扩展 factory 阶段 `appendEntry` 先缓存到 `pendingCustomEntries`，最终 `SessionManager` 就绪后按序回放；`runInteractiveMode` 先 `mountTuiApp` 再执行 `onControllerReady`（绑定 confirm 并触发 `session_start`），确保启动 confirm 可渲染、可按键；`agentLoop` / `agentLoopContinue` 收集已发出的 `message_end` 消息，失败时用「已产出消息 + 合成失败消息」构造 `agent_end.messages`；`bash` 超时/abort 后不再在 `finally` 清除 500ms 后的进程组 SIGKILL 兜底；`compact` 内部使用显式 `CompactionAbortedError` 区分取消与普通压缩失败，超时错误按超时透传；`check-spec-first.mjs` change-id 正则允许点号并新增临时 git 仓自测。测试 383（packages）+ 29（evals/runner）+ 3（scripts）= 415 pass / 0 fail；`bun run eval -- --mock --split dev` 2/2；真实 PTY 验证启动 confirm 面板可显示、Enter 允许后正常继续。
+- **理由**：A4 `appendEntry` 是 1.0 必须项，静默丢弃属功能回归；启动 confirm 死锁阻断交互启动；失败消息上下文不完整会影响错误后的会话恢复与事件消费；孙进程残留与取消误判直接关系日常使用可靠性；spec-first 脚本需识别仓库真实的带点 change-id 才能在提交时工作。
+- **日期**：2026-12-31

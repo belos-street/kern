@@ -2,7 +2,7 @@
 
 > 定位：本文是 `docs/upgrade/` 的总索引，回答「后续能加什么、按什么顺序加、怎么加才不把 `ai` / `agent` 内核搞脏」。
 > 按功能清单、对应文档、当前状态与缺口整理的总大纲见 [outline.md](./outline.md)。
-> **当前优先级（2026-12-29）**：**P1 M5b 与 P2 M4a（`--continue` + `AGENTS.md` 向上查找注入）均已完成**；其余 M4b 扩展完善 / M4c 工具与 Skills / M6 MCP / M7 RPC / TUI 打磨**冻结为可选**，详见大纲第二节。**协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点，明确不内置 Anthropic Messages / OpenAI Responses / Gemini 等原生协议 Provider。当前已完成：M5a 核心 TUI、M5b compaction/分支、M4a `--continue`/向上 `AGENTS.md`、最小 `ExtensionRunner`、启动时模型/思考档位配置、P0 安全与测试隔离修复。
+> **当前状态（2026-12-31，1.0）**：P0/P1/P2 已完成；P3 高性价比个人切片已按 [release-1.0.md](./release-1.0.md) 完成（精简扩展 hooks / 轻量 confirm / protect-env、`@kern/tools` + Skills + `/skill:`、`@kern/mcp` 精简 stdio 客户端、TUI Markdown、D2 SDK 导出）；其余企业级/低收益切片冻结或不做，见 [not-doing.md](./not-doing.md)。**协议范围（D15）**：只支持 OpenAI Chat Completions 兼容端点，不内置原生多协议 Provider。
 > 原则继承自 PI：**核心小、扩展放外层、harness（`cli`）是能力组装地**。旧 v0.1 那种「内核里建插件注册表 + 钩子洋葱」的方案**不采用**（归档参考：`archive/v0.1-draft`）。
 
 ## 一、三条铁律（改任何新功能前先过）
@@ -47,21 +47,23 @@
 | 会话分支与 Compaction | [session-compaction.md](./session-compaction.md) | 扩展 `SessionEntry`（compaction / branch_summary / model_change）；重建上下文 + `transformContext` 注入压缩结果 | **0 改动**（现有 `transformContext` 足够） |
 | 其它常用功能 | [more-features.md](./more-features.md) | 扩展工具包、MCP、审批插件、skills、prompt templates、RPC、统计等（§4 原生 Anthropic Provider 已废弃，D15） | 基本全在包外层 |
 | P3 冻结项细分 | [p3-breakdown.md](./p3-breakdown.md) | 把 P3 拆成 A1~A8（扩展）/ B1~B8（工具与 Skills）/ C1~C4（MCP）/ D1~D3（RPC/SDK）/ E1~E3（TUI），逐项标依赖、规模、执行建议与验收 | 均在外层 |
+| 不做的功能与原因 | [not-doing.md](./not-doing.md) | 个人使用 + 学习定位下明确不做 / 暂缓的企业级能力清单（作用、企业级为何做、我们不做的理由与重新考虑条件），以及重新纳入的高性价比个人功能 | 不适用 |
+| 1.0 发布范围与进度 | [release-1.0.md](./release-1.0.md) | 1.0 完成定义、当前进度总览、必须完成/可选/不做的功能清单、实现顺序与发布检查清单 | 不适用 |
 
 ## 四、建议演进顺序（里程碑）
 
-当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准：**P1 M5b 与 P2 M4a 均已完成**；M4b / M4c / M6 MCP / M7 冻结为可选；原生 Anthropic 等其它协议 Provider 明确不做（D15）。下表按历史里程碑整理功能与验收标准，并标注当前状态：
+当前实际优先级以 [outline.md](./outline.md) 第二节 P 表为准：**P1/P2 已完成；1.0 已按 [release-1.0.md](./release-1.0.md) 完成 M4b/M4c/M6b 的精简切片与 M7 的 D2 SDK 导出**；其余完整扩展治理、HTTP MCP、RPC 等企业级/低收益项冻结或不做；原生 Anthropic 等其它协议 Provider 明确不做（D15）。下表按历史里程碑整理功能与验收标准，并标注当前状态：
 
 | 里程碑 | 优先级 / 状态 | 主题 | 交付物 | 验收标准 |
 | --- | --- | --- | --- | --- |
 | M4a | **已完成（D17；review 补强）** | 会话实用化 | `--continue` 继续最近会话；上下文文件向上找 `AGENTS.md`；token 用量 footer | 关掉终端后 `--continue` 能接着聊，JSONL 连续无重复 user 消息；多级 `AGENTS.md` 根→cwd 注入 |
-| M4b | P3 冻结（最小 `ExtensionRunner` 已完成） | 插件系统 | 完整 `ExtensionRunner` + 3 个内置扩展示例（审批、`.env` 保护、Git 快照） | 不开启插件时 `agent` 行为不变；删掉一个插件包程序照常运行 |
-| M4c | P3 冻结 | 工具扩展 + Skills | 新包 `@kern/tools`（grep/glob/ls）+ skills 发现与 `/skill:name` | 只用 `read` 就能按技能描述加载 `SKILL.md` 并完成任务 |
+| M4b | **1.0 精简版已完成** | 扩展系统 | A1/A2/A4/A5-lite/A6a：事件 hooks、appendEntry/appendSystemPrompt、轻量 confirm、protect-env 示例 | 不开启扩展时 `agent` 行为不变；扩展异常隔离/重名拒绝/会话钩子可用；A3/A6b/A6c/A7/A8 暂缓或不做 |
+| M4c | **1.0 精简版已完成** | 工具扩展 + Skills | `@kern/tools`（glob/ls/grep/web_fetch/todo_write）+ Skills 发现与 `/skill:` | 工具默认接入且主路径测试通过；技能只注入清单、`/skill:` 展开全文；`--tools`/Templates 暂缓 |
 | M5a | **已完成** | TUI / REPL | `@kern/tui`（React Ink）+ `interactive` 模式 + 启动选择器 | 流式打字不闪屏、工具调用有折叠摘要、Esc 能中断、运行中输入能 steer |
 | M5b | **已完成（D16）** | Compaction + 分支 | compaction entry 自动/手动压缩；`/compact`、`/fork`、`/branch`、`/tree`；SessionEntry v2、fork/list/custom | 长会话压缩后模型仍记得前文关键结论；`buildMessages` 正确跳过被压缩段 |
 | M6a | **明确不做（D15）** | 第二协议 Provider | 不内置 Anthropic Messages / OpenAI Responses / Gemini 原生协议；统一走 OpenAI Chat Completions 兼容端点/网关 | — |
-| M6b | P3 冻结 | MCP | `@kern/mcp` 插件（stdio 优先） | 接入一个真实本地 MCP server（如 filesystem）可调其工具 |
-| M7（可选） | P3 冻结 | RPC / SDK 打磨 | `--mode rpc`（stdin/stdout JSONL 协议）+ 导出入口整理 | 另一个脚本用管道驱动 Kern 完成两轮 prompt |
+| M6b | **1.0 精简版已完成** | MCP | `@kern/mcp` 极简 stdio JSON-RPC 客户端 + `.kern/mcp.json` 显式接入与退出清理 | 本地 fixture server tools/list + tools/call 通过；HTTP/resources/prompts/守护进程不做 |
+| M7（可选） | **D2 已完成；D1/D3 暂缓** | RPC / SDK 打磨 | D2 SDK 导出整理 + README 用法；D1 `--mode rpc` 与 D3 导出暂缓 | 独立脚本 import 各包完成一轮 prompt；RPC 需要时再开变更 |
 
 > 每个里程碑落地前都按 `.agents/rules/spec-first.md` 在 `docs/changes/<change-id>/` 出三层方案再动源码。
 
