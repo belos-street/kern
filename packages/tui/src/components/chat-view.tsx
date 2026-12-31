@@ -1,9 +1,10 @@
 import { Box, Text } from 'ink'
+import { MarkdownText } from './markdown-text.tsx'
 import { Spinner } from './spinner.tsx'
 import { ThinkingBlock } from './thinking-block.tsx'
 import type { ChatViewProps, ThinkingMode, ViewBlock } from '../types.ts'
 
-function renderBlock(block: ViewBlock, thinkingMode: ThinkingMode) {
+function renderBlock(block: ViewBlock, thinkingMode: ThinkingMode, markdown: boolean) {
   if (block.kind === 'thinking') {
     if (thinkingMode === 'hide') return null
     const expanded =
@@ -21,7 +22,7 @@ function renderBlock(block: ViewBlock, thinkingMode: ThinkingMode) {
   if (block.kind === 'text') {
     return (
       <Box key={block.key} marginBottom={1}>
-        <Text>{block.text}</Text>
+        {markdown ? <MarkdownText text={block.text} /> : <Text>{block.text}</Text>}
       </Box>
     )
   }
@@ -60,7 +61,9 @@ export function ChatView(props: ChatViewProps) {
         }
         return (
           <Box key={entry.key} flexDirection="column">
-            {entry.blocks.map((block) => renderBlock(block, props.thinkingMode))}
+            {entry.blocks.map((block) =>
+              renderBlock(block, props.thinkingMode, props.markdown !== false)
+            )}
           </Box>
         )
       })}

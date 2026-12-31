@@ -34,9 +34,15 @@ export interface OverlayViewModel {
   lines: string[]
 }
 
+export interface ConfirmViewModel {
+  title: string
+  detail?: string
+}
+
 export interface ChatViewProps {
   entries: ChatEntry[]
   thinkingMode: ThinkingMode
+  markdown?: boolean
 }
 
 export interface StatusFooterProps {
@@ -60,10 +66,13 @@ export interface AppProps {
   isStreaming: boolean
   streamingLabel?: string
   overlay: OverlayViewModel | null
+  confirm?: ConfirmViewModel | null
+  markdown?: boolean
   history: string[]
   footer: StatusFooterProps
   onSubmit: (text: string) => void
   onAbort: () => void
   onExit: () => void
   onToggleThinking: () => void
+  onConfirm?: (allow: boolean) => void
 }
