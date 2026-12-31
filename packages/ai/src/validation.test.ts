@@ -106,3 +106,58 @@ describe('validateToolArguments', () => {
     )
   })
 })
+
+describe('validation review fixes', () => {
+  test('uses own properties for required and additionalProperties', async () => {
+    const tool = {
+      name: 't',
+      description: 't',
+      parameters: {
+        type: 'object',
+        properties: {},
+        required: ['toString'],
+        additionalProperties: false
+      }
+    }
+    expect(() =>
+      validateToolArguments(tool, { type: 'toolCall', id: 'c', name: 't', arguments: {} })
+    ).toThrow('missing required property')
+    expect(() =>
+      validateToolArguments(tool, {
+        type: 'toolCall',
+        id: 'c',
+        name: 't',
+        arguments: JSON.parse('{"constructor":123}') as Record<string, unknown>
+      })
+    ).toThrow('unexpected property "constructor"')
+  })
+
+  test('compares object enum values deeply and rejects unknown schema types', async () => {
+    const enumTool = {
+      name: 't',
+      description: 't',
+      parameters: { type: 'object', properties: { x: { enum: [{ a: 1 }] } } }
+    }
+    expect(
+      validateToolArguments(enumTool, {
+        type: 'toolCall',
+        id: 'c',
+        name: 't',
+        arguments: { x: { a: 1 } }
+      })
+    ).toEqual({ x: { a: 1 } })
+    const badType = {
+      name: 't',
+      description: 't',
+      parameters: { type: 'object', properties: { x: { type: 'strng' } } }
+    }
+    expect(() =>
+      validateToolArguments(badType, {
+        type: 'toolCall',
+        id: 'c',
+        name: 't',
+        arguments: { x: 'abc' }
+      })
+    ).toThrow('expected strng')
+  })
+})

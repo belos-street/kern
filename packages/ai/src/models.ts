@@ -51,7 +51,17 @@ export class Models {
     if (!provider) {
       return createErrorStream(model, `Provider "${model.provider}" is not registered`)
     }
-    return provider.stream(model, context, options)
+    try {
+      return provider.stream(model, context, options)
+    } catch (error) {
+      const aborted = options?.signal?.aborted === true
+      const message = aborted
+        ? 'Request was aborted'
+        : error instanceof Error
+          ? error.message
+          : String(error)
+      return createErrorStream(model, message, aborted ? 'aborted' : 'error')
+    }
   }
 
   complete(model: Model, context: Context, options?: StreamOptions): Promise<AssistantMessage> {

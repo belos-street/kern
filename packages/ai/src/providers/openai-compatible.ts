@@ -5,7 +5,7 @@
 
 import type { AssistantMessageEventStream } from '../event-stream.ts'
 import { createAssistantMessageEventStream } from '../event-stream.ts'
-import { emptyUsage } from '../messages.ts'
+import { createErrorStream, emptyUsage } from '../messages.ts'
 import type { Provider } from '../models.ts'
 import type {
   AssistantMessage,
@@ -53,7 +53,17 @@ export function openaiCompatibleProvider(config: OpenAICompatibleConfig = {}): P
   return {
     id: config.id ?? 'openai',
     stream(model, context, options) {
-      return streamOpenAICompletions(config, model, context, options)
+      try {
+        return streamOpenAICompletions(config, model, context, options)
+      } catch (error) {
+        const aborted = options?.signal?.aborted === true
+        const message = aborted
+          ? 'Request was aborted'
+          : error instanceof Error
+            ? error.message
+            : String(error)
+        return createErrorStream(model, message, aborted ? 'aborted' : 'error')
+      }
     }
   }
 }
@@ -115,6 +125,7 @@ function convertMessages(context: Context): ChatMessage[] {
         messages.push({ role: 'user', content: textOf(message.content) })
         break
       case 'assistant': {
+        if (message.stopReason === 'error' || message.stopReason === 'aborted') break
         const text = message.content
           .filter((block): block is TextContent => block.type === 'text')
           .map((block) => block.text)
@@ -198,6 +209,7 @@ function parseToolArguments(
 
 interface ToolStreamState {
   contentIndex: number
+  toolIndex: number
   id: string
   name: string
   argumentsText: string
@@ -252,6 +264,9 @@ function streamOpenAICompletions(
     let currentTextIndex: number | null = null
     let currentThinkingIndex: number | null = null
     const toolStates = new Map<number, ToolStreamState>()
+    const idToIndex = new Map<string, number>()
+    let nextFallbackIndex = 0
+    let lastToolIndex: number | null = null
 
     const closeText = (): void => {
       if (currentTextIndex === null) return
@@ -383,14 +398,30 @@ function streamOpenAICompletions(
           closeThinking()
           closeText()
           for (const part of delta.tool_calls) {
-            const toolIndex = part.index ?? 0
+            let toolIndex: number
+            if (typeof part.index === 'number') {
+              toolIndex = part.index
+            } else if (part.id && idToIndex.has(part.id)) {
+              toolIndex = idToIndex.get(part.id)!
+            } else if (part.id || part.function?.name) {
+              toolIndex = nextFallbackIndex
+              nextFallbackIndex += 1
+            } else if (lastToolIndex !== null) {
+              toolIndex = lastToolIndex
+            } else {
+              toolIndex = nextFallbackIndex
+              nextFallbackIndex += 1
+            }
+            if (part.id && !idToIndex.has(part.id)) idToIndex.set(part.id, toolIndex)
+            nextFallbackIndex = Math.max(nextFallbackIndex, toolIndex + 1)
+            lastToolIndex = toolIndex
             let state = toolStates.get(toolIndex)
             if (!state) {
               const contentIndex = output.content.length
               const id = part.id ?? `call_${toolIndex}`
               const name = part.function?.name ?? ''
               output.content.push({ type: 'toolCall', id, name, arguments: {} })
-              state = { contentIndex, id, name, argumentsText: '' }
+              state = { contentIndex, toolIndex, id, name, argumentsText: '' }
               toolStates.set(toolIndex, state)
               stream.push({ type: 'toolcall_start', contentIndex, partial: output })
             } else {
@@ -400,9 +431,15 @@ function streamOpenAICompletions(
                   state.id = part.id
                   block.id = part.id
                 }
-                if (part.function?.name && state.name === '') {
-                  state.name = part.function.name
-                  block.name = part.function.name
+                const namePart = part.function?.name
+                if (typeof namePart === 'string' && namePart !== '') {
+                  if (state.name === '') state.name = namePart
+                  else if (namePart === state.name || namePart.startsWith(state.name)) {
+                    state.name = namePart
+                  } else {
+                    state.name += namePart
+                  }
+                  block.name = state.name
                 }
               }
             }
@@ -471,7 +508,7 @@ function streamOpenAICompletions(
       closeText()
 
       const orderedToolStates = [...toolStates.values()].sort(
-        (left, right) => left.contentIndex - right.contentIndex
+        (left, right) => left.toolIndex - right.toolIndex
       )
       for (const state of orderedToolStates) {
         const block = output.content[state.contentIndex]

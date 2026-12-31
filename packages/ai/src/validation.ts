@@ -32,8 +32,28 @@ function matchesType(value: unknown, type: unknown): boolean {
     case 'null':
       return value === null
     default:
-      return true
+      return false
   }
+}
+
+function jsonDeepEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (typeof left !== typeof right || left === null || right === null) return false
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    return left.every((item, index) => jsonDeepEqual(item, right[index]))
+  }
+  if (typeof left === 'object' && typeof right === 'object') {
+    const leftRecord = left as Record<string, unknown>
+    const rightRecord = right as Record<string, unknown>
+    const leftKeys = Object.keys(leftRecord)
+    const rightKeys = Object.keys(rightRecord)
+    if (leftKeys.length !== rightKeys.length) return false
+    return leftKeys.every(
+      (key) => Object.hasOwn(rightRecord, key) && jsonDeepEqual(leftRecord[key], rightRecord[key])
+    )
+  }
+  return false
 }
 
 function childPath(parent: string, segment: string | number): string {
@@ -43,7 +63,7 @@ function childPath(parent: string, segment: string | number): string {
 function validateValue(value: unknown, schema: Schema, path: string, errors: string[]): void {
   const displayPath = path === '' ? 'root' : path
 
-  if (Array.isArray(schema.enum) && !schema.enum.some((item) => item === value)) {
+  if (Array.isArray(schema.enum) && !schema.enum.some((item) => jsonDeepEqual(item, value))) {
     errors.push(
       `${displayPath}: expected one of ${JSON.stringify(schema.enum)}, got ${JSON.stringify(value)}`
     )
@@ -71,21 +91,21 @@ function validateValue(value: unknown, schema: Schema, path: string, errors: str
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
         if (typeof key !== 'string') continue
-        if (!(key in record) || record[key] === undefined) {
+        if (!Object.hasOwn(record, key) || record[key] === undefined) {
           errors.push(`${childPath(path, key)}: missing required property`)
         }
       }
     }
 
     for (const [key, propertySchema] of Object.entries(properties)) {
-      if (key in record && record[key] !== undefined) {
+      if (Object.hasOwn(record, key) && record[key] !== undefined) {
         validateValue(record[key], propertySchema, childPath(path, key), errors)
       }
     }
 
     if (schema.additionalProperties === false) {
       for (const key of Object.keys(record)) {
-        if (!(key in properties)) {
+        if (!Object.hasOwn(properties, key)) {
           errors.push(`${displayPath}: unexpected property "${key}"`)
         }
       }
