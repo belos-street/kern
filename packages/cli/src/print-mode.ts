@@ -17,6 +17,8 @@ export interface PrintModeOptions {
   showTools?: boolean
   /** 是否启用 ANSI 颜色；默认取 process.stdout.isTTY，测试可显式注入 */
   isTTY?: boolean
+  /** stderr 是否启用 ANSI 颜色；默认取 options.isTTY 或 process.stderr.isTTY */
+  stderrIsTTY?: boolean
   stdout?: (chunk: string) => void
   stderr?: (chunk: string) => void
 }
@@ -63,8 +65,11 @@ export async function runPrintMode(
     })
 
   const isTTY = options.isTTY ?? Boolean(process.stdout.isTTY)
+  const stderrIsTTY = options.stderrIsTTY ?? options.isTTY ?? Boolean(process.stderr.isTTY)
   const DIM = isTTY ? '\x1b[2m\x1b[90m' : ''
   const RESET = isTTY ? '\x1b[0m' : ''
+  const TOOL_DIM = stderrIsTTY ? '\x1b[2m' : ''
+  const TOOL_RESET = stderrIsTTY ? '\x1b[0m' : ''
 
   let wroteText = false
   let wroteThinking = false
@@ -100,14 +105,19 @@ export async function runPrintMode(
       }
     }
 
+    if (options.mode !== 'json' && event.type === 'tool_execution_start') {
+      closeThinking()
+    }
     if (options.mode !== 'json' && options.showTools && event.type === 'tool_execution_start') {
-      writeErr(`${DIM}▸ ${event.toolName} ${formatToolPreview(event.args)}${RESET}\n`)
+      writeErr(`${TOOL_DIM}▸ ${event.toolName} ${formatToolPreview(event.args)}${TOOL_RESET}\n`)
       return
     }
     if (options.mode !== 'json' && options.showTools && event.type === 'tool_execution_end') {
       const mark = event.isError ? '✗' : '✓'
       const tail = event.isError ? ' (失败)' : ''
-      writeErr(`${mark} ${event.toolName} ${event.durationMs ?? 0}ms${tail}\n`)
+      writeErr(
+        `${TOOL_DIM}${mark} ${event.toolName} ${event.durationMs ?? 0}ms${tail}${TOOL_RESET}\n`
+      )
       return
     }
 

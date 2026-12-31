@@ -9,13 +9,14 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createModels, openaiCompatibleModel, openaiCompatibleProvider } from '@kern/ai'
 import type { Model, ReasoningEffort, StreamOptions } from '@kern/ai'
-import type { BeforeToolCallContext } from '@kern/agent'
+import type { AgentTool, BeforeToolCallContext } from '@kern/agent'
 import { mountStartupPicker } from '@kern/tui'
 import { AgentSession } from './agent-session.ts'
 import { loadEnvFiles } from './env.ts'
 import { discoverExtensionFiles, loadExtensionRunner } from './extensions/loader.ts'
 import type { ExtensionRunner } from './extensions/runner.ts'
 import { renderHelp, shouldUseColor } from './help.ts'
+import { loadMcpRuntime } from './mcp.ts'
 import {
   detectLocalModelContextWindow,
   parseReasoningEffort,
@@ -26,6 +27,11 @@ import {
 import { runInteractiveMode } from './modes/interactive-mode.ts'
 import { runPrintMode, type OutputMode } from './print-mode.ts'
 import { SessionManager } from './session-manager.ts'
+import { discoverSkills, skillIndexEntries } from './skills.ts'
+import { expandSkillCommand, renderSkillIndex } from './skills-format.ts'
+import { buildSystemPrompt, loadContextFiles } from './system-prompt.ts'
+import { createSessionTodoStore } from './todo-store.ts'
+import { createOptionalTools } from './tools/extended.ts'
 import { createTools } from './tools/index.ts'
 
 const DEFAULT_CONTEXT_WINDOW = 128_000
@@ -43,6 +49,8 @@ interface CliArgs {
   listModels: boolean
   thinking: boolean
   showTools: boolean
+  markdown: boolean
+  printExplicit?: boolean
   interactive: boolean
   local: boolean
   choose: boolean
@@ -65,6 +73,7 @@ export function parseArgs(argv: string[]): CliArgs {
     listModels: false,
     thinking: false,
     showTools: false,
+    markdown: true,
     interactive: false,
     local: false,
     choose: false,
@@ -100,7 +109,11 @@ export function parseArgs(argv: string[]): CliArgs {
         break
       case '-p':
       case '--print':
+        args.printExplicit = true
         if (!args.modeExplicit) args.mode = 'text'
+        break
+      case '--no-markdown':
+        args.markdown = false
         break
       case '--json':
         args.mode = 'json'
@@ -344,8 +357,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     }
   }
 
+  const markdownEnabled =
+    args.markdown && process.env.KERN_MARKDOWN !== '0' && process.env.KERN_MARKDOWN !== 'false'
   const wantsInteractive =
-    args.interactive || args.choose || (!args.prompt && process.stdin.isTTY && process.stdout.isTTY)
+    args.interactive ||
+    args.choose ||
+    (!args.prompt && !args.printExplicit && process.stdin.isTTY && process.stdout.isTTY)
   if (!args.prompt && !args.listModels && !wantsInteractive) {
     process.stderr.write(renderHelp(shouldUseColor(process.stderr)))
     return 1
@@ -425,13 +442,13 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
 
   const { modelId, baseUrl, apiKey } = connection
 
-  let sessionManager: SessionManager | undefined = args.session
+  let existingSessionManager: SessionManager | undefined = args.session
     ? SessionManager.open(resolve(args.session))
     : undefined
   const cwd = args.cwd
     ? resolve(args.cwd)
-    : sessionManager
-      ? sessionManager.header.cwd
+    : existingSessionManager
+      ? existingSessionManager.header.cwd
       : process.cwd()
   if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
     process.stderr.write(
@@ -439,26 +456,67 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     )
     return 1
   }
-  if (args.continueSession && !sessionManager) {
-    const warnCorrupt = (file: string, error: unknown): void => {
+  if (args.continueSession && !existingSessionManager) {
+    const warnSkip = (file: string, error: unknown): void => {
       process.stderr.write(
         `Warning: 跳过损坏的会话文件 ${file}: ${error instanceof Error ? error.message : String(error)}\n`
       )
     }
-    const candidates = SessionManager.list(cwd, { onInvalid: warnCorrupt })
+    const candidates = SessionManager.list(cwd, { onInvalid: warnSkip })
     for (const item of candidates) {
       try {
-        sessionManager = SessionManager.open(item.file)
+        const opened = SessionManager.open(item.file)
+        if (!opened.getAllEntries().some((entry) => entry.type === 'message')) {
+          process.stderr.write(`Warning: 跳过空会话文件 ${item.file}\n`)
+          continue
+        }
+        opened.buildMessages()
+        existingSessionManager = opened
         break
       } catch (error) {
-        warnCorrupt(item.file, error)
+        warnSkip(item.file, error)
       }
     }
-    if (!sessionManager) {
+    if (!existingSessionManager) {
       process.stderr.write('未找到当前目录的历史会话，已新建会话。\n')
     }
   }
-  const resolvedSessionManager = sessionManager ?? SessionManager.create(cwd)
+
+  const skills = discoverSkills(cwd, {
+    warn: (message) => process.stderr.write(`${message}\n`)
+  })
+
+  let resolvedPrompt = args.prompt
+  if (resolvedPrompt !== undefined) {
+    const expanded = expandSkillCommand(resolvedPrompt, skills)
+    if (expanded.matched) {
+      if (expanded.error) {
+        process.stderr.write(`Error: ${expanded.error}\n`)
+        return 1
+      }
+      if (expanded.text === undefined) {
+        process.stderr.write('Error: 技能正文为空，无法展开 /skill: 命令。\n')
+        return 1
+      }
+      resolvedPrompt = expanded.text
+    }
+  }
+
+  let resolvedSessionManager: SessionManager =
+    existingSessionManager ?? SessionManager.inMemory(cwd)
+  let sessionRef: AgentSession | undefined
+  let finalSessionReady = false
+  const pendingCustomEntries: Array<{ customType: string; data: unknown }> = []
+  const currentSessionManager = (): SessionManager =>
+    sessionRef?.sessionManager ?? resolvedSessionManager
+  const appendSessionEntry = (customType: string, data: unknown): void => {
+    if (sessionRef || finalSessionReady) {
+      currentSessionManager().appendCustom(customType, data)
+    } else {
+      pendingCustomEntries.push({ customType, data })
+    }
+  }
+  const todoStore = createSessionTodoStore(currentSessionManager)
 
   const extensionFiles = [
     ...(args.trustProjectExtensions ? discoverExtensionFiles(cwd) : []),
@@ -469,7 +527,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   if (extensionFiles.length > 0) {
     try {
       extensionRunner = await loadExtensionRunner(extensionFiles, {
-        onChange: () => refreshExtensionsUi?.()
+        cwd,
+        onChange: () => refreshExtensionsUi?.(),
+        onAppendEntry: appendSessionEntry
       })
     } catch (error) {
       process.stderr.write(
@@ -479,100 +539,213 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     }
   }
 
-  const providerHeaderState = createMutableProviderHeaders(
-    baseUrl,
-    resolvedSessionManager.header.id
-  )
-  const providerConfig = {
-    baseUrl,
-    apiKey,
-    headers: providerHeaderState.headers
-  }
-  const provider = openaiCompatibleProvider(providerConfig)
-  const models = createModels([provider])
-  const model: Model = openaiCompatibleModel(modelId, providerConfig, { contextWindow })
-  const maxTurns = args.maxTurns
-  let turnCount = 0
-  let maxTurnsStopped = false
-
-  // 只在 cli 层组合 beforeToolCall（护栏 + 扩展拦截），不改 agent 循环
-  const beforeToolCall =
-    maxTurns !== undefined || extensionRunner
-      ? async (ctx: BeforeToolCallContext) => {
-          if (maxTurns !== undefined && turnCount > maxTurns) {
-            maxTurnsStopped = true
-            return {
-              block: true,
-              terminate: true,
-              reason: `已达到最大工具轮数上限（--max-turns ${maxTurns}），工具未执行。请缩小任务范围或分步执行。`
-            }
-          }
-          if (extensionRunner) {
-            const blocked = await extensionRunner.runBeforeToolCall({
-              toolCallId: ctx.toolCall.id,
-              toolName: ctx.toolCall.name,
-              args: ctx.args
-            })
-            if (blocked) return blocked
-          }
-          return undefined
-        }
-      : undefined
-
-  let sessionRef: AgentSession | undefined
-  const session = new AgentSession({
+  const mcpLogLines: string[] = []
+  const mcpRuntime = await loadMcpRuntime(
     cwd,
-    model,
-    streamFn: (streamModel, context, options) => {
-      providerHeaderState.setSessionId(
-        sessionRef?.sessionManager.header.id ?? resolvedSessionManager.header.id
-      )
-      return models.stream(
-        streamModel,
-        context,
-        applyDefaultReasoningEffort(options, reasoningEffort)
-      )
-    },
-    sessionManager: resolvedSessionManager,
-    tools: extensionRunner ? [...createTools(cwd), ...extensionRunner.getTools()] : undefined,
-    agentOptions: beforeToolCall ? { beforeToolCall } : undefined
-  })
-  sessionRef = session
+    wantsInteractive
+      ? {
+          onStderr: (_server, line) => {
+            mcpLogLines.push(line)
+            if (mcpLogLines.length > 50) mcpLogLines.shift()
+          }
+        }
+      : {}
+  )
+  for (const warning of mcpRuntime.warnings) process.stderr.write(`${warning}\n`)
 
-  const unsubscribeTurns = session.subscribe((event) => {
-    if (event.type === 'turn_start') turnCount += 1
-  })
-
-  let interrupted = false
-  const onSigint = (): void => {
-    if (interrupted) {
-      // 第二次 Ctrl+C：知情逃生舱，强制结束
-      process.exit(130)
-    }
-    interrupted = true
-    process.stderr.write(
-      '\n收到 Ctrl+C，正在优雅停止当前模型流与子进程…（再按一次 Ctrl+C 强制退出）\n'
-    )
-    session.abort()
-  }
-  process.on('SIGINT', onSigint)
+  let session: AgentSession | undefined
+  let unsubscribeTurns: (() => void) | undefined
+  let unsubscribeExtensionEvents: (() => void) | undefined
+  let onSigint: (() => void) | undefined
 
   try {
-    if (wantsInteractive) {
-      const interactiveResult = await runInteractiveMode(session, {
-        ...(args.prompt !== undefined ? { initialPrompt: args.prompt } : {}),
-        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
-        extensionRunner,
-        onControllerReady: (controller) => {
-          refreshExtensionsUi = () => controller.refreshExtensions()
-        }
-      })
-      return interrupted ? 130 : interactiveResult.exitCode
+    const providerHeaderState = createMutableProviderHeaders(
+      baseUrl,
+      resolvedSessionManager.header.id
+    )
+    const providerConfig = {
+      baseUrl,
+      apiKey,
+      headers: providerHeaderState.headers
+    }
+    const provider = openaiCompatibleProvider(providerConfig)
+    const models = createModels([provider])
+    const model: Model = openaiCompatibleModel(modelId, providerConfig, { contextWindow })
+    const maxTurns = args.maxTurns
+    let turnCount = 0
+    let maxTurnsStopped = false
+    const resetMaxTurns = (): void => {
+      turnCount = 0
+      maxTurnsStopped = false
     }
 
-    const result = await runPrintMode(session, {
+    // 只在 cli 层组合 beforeToolCall（护栏 + 扩展拦截），不改 agent 循环
+    const beforeToolCall =
+      maxTurns !== undefined || extensionRunner
+        ? async (ctx: BeforeToolCallContext) => {
+            if (maxTurns !== undefined && turnCount > maxTurns) {
+              maxTurnsStopped = true
+              return {
+                block: true,
+                terminate: true,
+                reason: `已达到最大工具轮数上限（--max-turns ${maxTurns}），工具未执行。请缩小任务范围或分步执行。`
+              }
+            }
+            if (extensionRunner) {
+              const blocked = await extensionRunner.runBeforeToolCall({
+                toolCallId: ctx.toolCall.id,
+                toolName: ctx.toolCall.name,
+                args: ctx.args
+              })
+              if (blocked) return blocked
+            }
+            return undefined
+          }
+        : undefined
+
+    const coreTools = createTools(cwd)
+    const optionalTools = createOptionalTools(cwd, { todoStore })
+    const extensionTools = extensionRunner?.getTools() ?? []
+    const toolMap = new Map<string, AgentTool>()
+    for (const tool of [...coreTools, ...optionalTools]) toolMap.set(tool.name, tool)
+    for (const tool of [...mcpRuntime.tools, ...extensionTools]) {
+      if (toolMap.has(tool.name)) {
+        process.stderr.write(`Warning: 跳过重名工具 ${tool.name}\n`)
+        continue
+      }
+      toolMap.set(tool.name, tool)
+    }
+    const allTools = [...toolMap.values()]
+
+    const extraSections: string[] = []
+    const skillIndex = renderSkillIndex(skillIndexEntries(skills))
+    if (skillIndex !== '') extraSections.push(skillIndex)
+    const systemPrompt = buildSystemPrompt({
+      cwd,
+      tools: allTools,
+      contextFiles: loadContextFiles(cwd),
+      ...(extraSections.length > 0 ? { extraSections } : {})
+    })
+
+    const agentOptions: NonNullable<ConstructorParameters<typeof AgentSession>[0]['agentOptions']> =
+      {}
+    if (beforeToolCall) agentOptions.beforeToolCall = beforeToolCall
+    if (extensionRunner?.hasAfterToolHandlers()) {
+      agentOptions.afterToolCall = async (ctx) =>
+        extensionRunner!.runAfterToolCall({
+          toolCallId: ctx.toolCall.id,
+          toolName: ctx.toolCall.name,
+          args: ctx.args,
+          result: ctx.result,
+          isError: ctx.isError
+        })
+    }
+    if (extensionRunner?.hasContextHandlers()) {
+      agentOptions.transformContext = async (messages, signal) =>
+        extensionRunner!.runContext(messages, signal)
+    }
+
+    const finalSessionManager = existingSessionManager ?? SessionManager.create(cwd)
+    resolvedSessionManager = finalSessionManager
+    for (const pending of pendingCustomEntries.splice(0)) {
+      finalSessionManager.appendCustom(pending.customType, pending.data)
+    }
+    finalSessionReady = true
+    const sessionInstance = new AgentSession({
+      cwd,
+      model,
+      streamFn: (streamModel, context, options) => {
+        providerHeaderState.setSessionId(
+          sessionRef?.sessionManager.header.id ?? finalSessionManager.header.id
+        )
+        return models.stream(
+          streamModel,
+          context,
+          applyDefaultReasoningEffort(options, reasoningEffort)
+        )
+      },
+      sessionManager: finalSessionManager,
+      tools: allTools,
+      systemPrompt,
+      promptSections: () => extensionRunner?.getAppendedSystemPrompt() ?? [],
+      ...(Object.keys(agentOptions).length > 0 ? { agentOptions } : {})
+    })
+    session = sessionInstance
+    sessionRef = sessionInstance
+
+    unsubscribeTurns = sessionInstance.subscribe((event) => {
+      if (event.type === 'turn_start') turnCount += 1
+    })
+    unsubscribeExtensionEvents = extensionRunner
+      ? sessionInstance.subscribe((event) => {
+          if (event.type === 'turn_end') {
+            return extensionRunner!.emitTurnEnd({
+              message: event.message,
+              toolResults: event.toolResults
+            })
+          }
+          if (event.type === 'agent_end') {
+            return extensionRunner!.emitAgentEnd({ messages: event.messages })
+          }
+          return undefined
+        })
+      : undefined
+    const emitSessionStart = async (): Promise<void> => {
+      if (extensionRunner) {
+        await extensionRunner.emitSessionStart({
+          sessionId: sessionInstance.sessionManager.header.id
+        })
+      }
+    }
+
+    let interrupted = false
+    onSigint = (): void => {
+      if (interrupted) {
+        // 第二次 Ctrl+C：知情逃生舱，强制结束
+        for (const client of mcpRuntime.clients) client.killSync()
+        process.exit(130)
+      }
+      interrupted = true
+      process.stderr.write(
+        '\n收到 Ctrl+C，正在优雅停止当前模型流与子进程…（再按一次 Ctrl+C 强制退出）\n'
+      )
+      sessionInstance.abort()
+    }
+    process.on('SIGINT', onSigint)
+
+    if (wantsInteractive) {
+      const interactiveResult = await runInteractiveMode(sessionInstance, {
+        ...(resolvedPrompt !== undefined ? { initialPrompt: resolvedPrompt } : {}),
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+        extensionRunner,
+        skills,
+        mode: args.mode,
+        thinking: args.thinking,
+        showTools: args.showTools,
+        markdown: markdownEnabled,
+        mcpLogs: () => [...mcpLogLines],
+        onBeforeFallback: emitSessionStart,
+        onNewPrompt: resetMaxTurns,
+        onControllerReady: async (controller) => {
+          refreshExtensionsUi = () => controller.refreshExtensions()
+          extensionRunner?.setConfirmHandler((title, detail) => controller.confirm(title, detail))
+          await emitSessionStart()
+        }
+      })
+      if (interrupted) return 130
+      if (maxTurnsStopped) {
+        process.stderr.write(
+          `\n已达到 --max-turns 上限（${maxTurns} 个工具轮次），已安全停止自动继续（非报错）。可缩小任务范围或拆分步骤续跑。\n`
+        )
+        return 2
+      }
+      return interactiveResult.exitCode
+    }
+
+    await emitSessionStart()
+    const result = await runPrintMode(sessionInstance, {
       mode: args.mode,
-      prompt: args.prompt!,
+      prompt: resolvedPrompt!,
       thinking: args.thinking,
       showTools: args.showTools
     })
@@ -586,9 +759,19 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     return result.exitCode
   } finally {
     refreshExtensionsUi = undefined
-    process.off('SIGINT', onSigint)
-    unsubscribeTurns()
-    session.dispose()
+    extensionRunner?.setConfirmHandler(undefined)
+    if (unsubscribeExtensionEvents) unsubscribeExtensionEvents()
+    if (onSigint) process.off('SIGINT', onSigint)
+    if (unsubscribeTurns) unsubscribeTurns()
+    if (session) {
+      session.abort()
+      await Promise.race([
+        session.waitForIdle().catch(() => {}),
+        new Promise<void>((finish) => setTimeout(finish, 2000))
+      ])
+      session.dispose()
+    }
+    await Promise.all(mcpRuntime.clients.map((client) => client.close().catch(() => {})))
   }
 }
 

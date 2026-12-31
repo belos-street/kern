@@ -5,10 +5,18 @@
 
 import type { Message, ReasoningEffort } from '@kern/ai'
 import type { AgentEvent, AgentMessage } from '@kern/agent'
-import type { ChatEntry, OverlayViewModel, StatusFooterProps, ThinkingMode } from '@kern/tui'
+import type {
+  ChatEntry,
+  ConfirmViewModel,
+  OverlayViewModel,
+  StatusFooterProps,
+  ThinkingMode
+} from '@kern/tui'
 import type { AgentSession } from '../agent-session.ts'
 import type { ExtensionRunner } from '../extensions/runner.ts'
 import type { SessionEntry } from '../session-manager.ts'
+import type { SkillInfo } from '../skills.ts'
+import { expandSkillCommand } from '../skills-format.ts'
 import { applyAgentEvent, createChatViewState, type ChatViewState } from './adapter.ts'
 import { computeCacheHitRate, computeContextUsage, computeUsageTotals } from './stats-provider.ts'
 
@@ -18,6 +26,7 @@ export interface InteractiveViewState {
   isStreaming: boolean
   streamingLabel?: string
   overlay: OverlayViewModel | null
+  confirm: ConfirmViewModel | null
   history: string[]
   footer: StatusFooterProps
 }
@@ -27,6 +36,9 @@ export interface InteractiveControllerOptions {
   gitBranch?: string
   reasoningEffort?: ReasoningEffort
   extensionRunner?: ExtensionRunner | null
+  skills?: SkillInfo[]
+  mcpLogs?: () => string[]
+  onNewPrompt?: () => void
   onExit?: () => void
 }
 
@@ -38,12 +50,19 @@ export class InteractiveController {
   private streamingLabel: string | undefined
   private compacting = false
   private overlay: OverlayViewModel | null = null
+  private confirmRequest: {
+    title: string
+    detail?: string
+    resolve: (allow: boolean) => void
+  } | null = null
   private closed = false
   private entrySeq = 0
   private currentGroup: ChatViewState | null = null
   private activeAssistantIndex = -1
   private readonly listeners = new Set<() => void>()
   private readonly unsubscribeSession: () => void
+  private readonly unsubscribeAbort: () => void
+  private exitedAfterAbort = false
 
   constructor(
     private readonly session: AgentSession,
@@ -52,6 +71,13 @@ export class InteractiveController {
     this.unsubscribeSession = session.subscribe((event) => {
       this.handleEvent(event)
     })
+    this.unsubscribeAbort = session.onAbort(() => {
+      if (this.confirmRequest) this.resolveConfirm(false)
+    })
+  }
+
+  get exitCode(): number {
+    return this.exitedAfterAbort ? 130 : 0
   }
 
   subscribe(listener: () => void): () => void {
@@ -68,6 +94,14 @@ export class InteractiveController {
       isStreaming: this.isStreaming,
       streamingLabel: this.streamingLabel,
       overlay: this.overlay,
+      confirm: this.confirmRequest
+        ? {
+            title: this.confirmRequest.title,
+            ...(this.confirmRequest.detail !== undefined
+              ? { detail: this.confirmRequest.detail }
+              : {})
+          }
+        : null,
       history: this.history,
       footer: this.buildFooter()
     }
@@ -75,8 +109,9 @@ export class InteractiveController {
 
   async submit(rawText: string): Promise<void> {
     if (this.closed) return
-    const text = rawText.trim()
-    if (!text) return
+    const originalText = rawText.trim()
+    if (!originalText) return
+    let text = originalText
 
     if (this.compacting) {
       this.overlay = {
@@ -87,9 +122,20 @@ export class InteractiveController {
       return
     }
 
-    if (text.startsWith('/')) {
+    if (originalText.startsWith('/skill:')) {
+      const expanded = expandSkillCommand(originalText, this.options.skills ?? [])
+      if (!expanded.matched || expanded.text === undefined) {
+        this.overlay = {
+          title: '技能命令错误',
+          lines: [expanded.matched && expanded.error ? expanded.error : '技能正文为空，无法展开。']
+        }
+        this.emit()
+        return
+      }
+      text = expanded.text
+    } else if (originalText.startsWith('/')) {
       try {
-        await this.runCommand(text)
+        await this.runCommand(originalText)
       } catch (error) {
         this.overlay = {
           title: '命令执行失败',
@@ -101,7 +147,7 @@ export class InteractiveController {
     }
 
     this.overlay = null
-    if (this.history.at(-1) !== text) this.history = [...this.history, text]
+    if (this.history.at(-1) !== originalText) this.history = [...this.history, originalText]
     this.emit()
 
     try {
@@ -112,6 +158,7 @@ export class InteractiveController {
           timestamp: Date.now()
         })
       } else {
+        this.options.onNewPrompt?.()
         await this.session.prompt(text)
         if (this.session.lastCompactionError) {
           this.overlay = {
@@ -136,6 +183,10 @@ export class InteractiveController {
   /** Esc / Ctrl+C（运行中）：若弹窗开着先关弹窗，否则中断当前模型流与子进程。 */
   abort(): void {
     if (this.closed) return
+    if (this.confirmRequest) {
+      this.session.abort()
+      return
+    }
     if (this.compacting) {
       this.session.abort()
       return
@@ -162,9 +213,32 @@ export class InteractiveController {
     this.emit()
   }
 
+  confirm(title: string, detail?: string): Promise<boolean> {
+    if (this.closed) return Promise.resolve(false)
+    if (this.confirmRequest) return Promise.resolve(false)
+    return new Promise<boolean>((resolve) => {
+      this.confirmRequest = {
+        title,
+        ...(detail !== undefined ? { detail } : {}),
+        resolve
+      }
+      this.overlay = null
+      this.emit()
+    })
+  }
+
+  resolveConfirm(allow: boolean): void {
+    const pending = this.confirmRequest
+    if (!pending) return
+    this.confirmRequest = null
+    this.emit()
+    pending.resolve(allow)
+  }
+
   close(): void {
     if (this.closed) return
     this.closed = true
+    this.resolveConfirm(false)
     this.unsubscribeSession()
     this.emit()
     this.options.onExit?.()
@@ -172,6 +246,10 @@ export class InteractiveController {
 
   dispose(): void {
     this.closed = true
+    const pending = this.confirmRequest
+    this.confirmRequest = null
+    pending?.resolve(false)
+    this.unsubscribeAbort()
     this.unsubscribeSession()
     this.listeners.clear()
   }
@@ -181,6 +259,14 @@ export class InteractiveController {
     switch (cmd) {
       case '/exit':
       case '/quit':
+        if (this.session.agent.state.isStreaming) {
+          this.exitedAfterAbort = true
+          this.session.abort()
+          await Promise.race([
+            this.session.waitForIdle().catch(() => {}),
+            new Promise<void>((resolve) => setTimeout(resolve, 2000))
+          ])
+        }
         this.close()
         return
       case '/thinking':
@@ -208,6 +294,9 @@ export class InteractiveController {
         this.entries = []
         this.currentGroup = null
         this.activeAssistantIndex = -1
+        await this.options.extensionRunner?.emitSessionStart({
+          sessionId: this.session.sessionManager.header.id
+        })
         this.overlay = {
           title: '已开始新会话',
           lines: ['内存上下文已清空，后续消息将写入新的会话文件（旧会话文件保留）。']
@@ -348,15 +437,22 @@ export class InteractiveController {
         this.overlay = this.buildPluginsOverlay()
         this.emit()
         return
-      case '/tools':
+      case '/tools': {
+        const lines = this.session.agent.state.tools.map((t) => {
+          const label = t.label && t.label !== t.name ? ` [${t.label}]` : ''
+          return `${t.name}${label} — ${t.description.split('\n')[0] ?? ''}`
+        })
+        const mcpLogs = this.options.mcpLogs?.() ?? []
+        if (mcpLogs.length > 0) {
+          lines.push('', 'MCP 日志（最近）:', ...mcpLogs.slice(-5))
+        }
         this.overlay = {
           title: `当前可用工具（${this.session.agent.state.tools.length} 个，Esc 关闭）`,
-          lines: this.session.agent.state.tools.map(
-            (t) => `${t.name} — ${t.description.split('\n')[0] ?? ''}`
-          )
+          lines
         }
         this.emit()
         return
+      }
       case '/help':
         this.overlay = {
           title: '可用命令（Esc 关闭弹窗）',
@@ -369,7 +465,8 @@ export class InteractiveController {
             '/fork       复制当前分支到新会话文件并继续',
             '/branch <id> 切到历史节点继续（entryId 见 /tree）',
             '/tree       查看会话树与 entry id',
-            '/exit       退出交互模式（空闲时 Ctrl+C 也可退出）',
+            '/skill:<name> [args] 加载 SKILL.md 全文作为消息发送',
+            '/exit       退出交互模式（空闲时 Ctrl+C 也可退出；运行中会先中断）',
             '快捷键      Tab 切换思考模式；Esc 关弹窗或中断运行'
           ]
         }

@@ -339,7 +339,12 @@ describe('CLI', () => {
       'read',
       'write',
       'edit',
-      'bash'
+      'bash',
+      'glob',
+      'ls',
+      'grep',
+      'web_fetch',
+      'todo_write'
     ])
     expect(requests[0]?.body.messages[1]).toMatchObject({ role: 'user', content: 'run a tool' })
     expect(requests[1]?.body.messages.find((message) => message.role === 'tool')).toMatchObject({
@@ -1239,4 +1244,474 @@ describe('CLI', () => {
     expect(badMode.exitCode).toBe(1)
     expect(badMode.stderr).toContain('Invalid --mode "xml"')
   })
+})
+
+describe('CLI v1 features', () => {
+  test('extension hooks: appendSystemPrompt, before block and lifecycle appendEntry', async () => {
+    const projectDir = makeTempDir()
+    const sessionDir = makeTempDir()
+    const extPath = join(projectDir, 'ext.ts')
+    writeFileSync(
+      extPath,
+      `export default function ext(api) {
+  api.appendSystemPrompt('EXTRA_PROMPT_MARKER')
+  api.on('before_tool_call', (input) => {
+    if (input.toolName === 'bash') return { block: true, reason: 'blocked by test ext' }
+    return undefined
+  })
+  api.on('agent_end', () => {
+    api.appendEntry('audit', { done: true })
+  })
+}
+`
+    )
+    let calls = 0
+    const requests: MockRequest[] = []
+    const baseUrl = startMockServer((request) => {
+      requests.push(request)
+      calls += 1
+      if (calls === 1) {
+        return sseResponse([
+          {
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_1',
+                      type: 'function',
+                      function: { name: 'bash', arguments: '{"command":"echo hi"}' }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }
+        ])
+      }
+      return sseResponse([
+        { choices: [{ delta: { content: 'done' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    })
+
+    const result = await runCli(
+      [
+        '--json',
+        '--cwd',
+        projectDir,
+        '--extension',
+        extPath,
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '-p',
+        'hi'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(result.exitCode).toBe(0)
+    expect(requests[0]?.body.messages[0]?.content).toContain('EXTRA_PROMPT_MARKER')
+    expect(requests[0]?.body.tools?.map((tool) => tool.function.name)).toEqual([
+      'read',
+      'write',
+      'edit',
+      'bash',
+      'glob',
+      'ls',
+      'grep',
+      'web_fetch',
+      'todo_write'
+    ])
+    const secondRequest = requests[1]
+    const toolMessage = secondRequest?.body.messages.find((message) => message.role === 'tool')
+    expect(toolMessage?.content).toContain('blocked by test ext')
+    const sessionFiles = findSessionFiles(sessionDir)
+    expect(sessionFiles.length).toBeGreaterThan(0)
+    const contents = sessionFiles.map((file) => readFileSync(file, 'utf8')).join('\n')
+    expect(contents).toContain('"customType":"audit"')
+  })
+
+  test('skills are indexed in system prompt and /skill: expands into a user message', async () => {
+    const projectDir = makeTempDir()
+    const sessionDir = makeTempDir()
+    mkdirSync(join(projectDir, '.kern/skills/review'), { recursive: true })
+    writeFileSync(
+      join(projectDir, '.kern/skills/review/SKILL.md'),
+      '---\nname: review\ndescription: Review code carefully\n---\n# Review\nCheck tests.'
+    )
+    const requests: MockRequest[] = []
+    const baseUrl = startMockServer((request) => {
+      requests.push(request)
+      return sseResponse([
+        { choices: [{ delta: { content: 'ok' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    })
+    const result = await runCli(
+      [
+        '-p',
+        '/skill:review src/a.ts',
+        '--cwd',
+        projectDir,
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(result.exitCode).toBe(0)
+    expect(requests[0]?.body.messages[0]?.content).toContain('Available skills')
+    expect(requests[0]?.body.messages[0]?.content).toContain('review: Review code carefully')
+    const userMessage = requests[0]?.body.messages.find((message) => message.role === 'user')
+    expect(userMessage?.content).toContain('# Review')
+    expect(userMessage?.content).toContain('User args: src/a.ts')
+  })
+
+  test('todo_write persists custom entry and injects todo prompt on resume', async () => {
+    const projectDir = makeTempDir()
+    const sessionDir = makeTempDir()
+    let calls = 0
+    const requests: MockRequest[] = []
+    const baseUrl = startMockServer((request) => {
+      requests.push(request)
+      calls += 1
+      if (calls === 1) {
+        return sseResponse([
+          {
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_todo',
+                      type: 'function',
+                      function: {
+                        name: 'todo_write',
+                        arguments: '{"todos":[{"content":"finish v1.0","status":"pending"}]}'
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }
+        ])
+      }
+      return sseResponse([
+        { choices: [{ delta: { content: 'done' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    })
+    const args = [
+      '--json',
+      '--cwd',
+      projectDir,
+      '--base-url',
+      baseUrl,
+      '--api-key',
+      'k',
+      '--model',
+      'm'
+    ]
+    const first = await runCli([...args, '-p', 'add todo'], { KERN_SESSION_DIR: sessionDir })
+    expect(first.exitCode).toBe(0)
+    const secondRequest = requests[1]
+    expect(secondRequest?.body.messages.some((message) => message.role === 'tool')).toBe(true)
+    calls = 0
+    const resumed = await runCli([...args, '--continue', '-p', 'what next?'], {
+      KERN_SESSION_DIR: sessionDir
+    })
+    expect(resumed.exitCode).toBe(0)
+    const resumedSystem = requests.at(-1)?.body.messages[0]?.content ?? ''
+    expect(resumedSystem).toContain('Current todo list:')
+    expect(resumedSystem).toContain('[ ] finish v1.0')
+  })
+})
+
+test('CLI v1 MCP: loads .kern/mcp.json tools, calls MCP tool and closes servers', async () => {
+  const projectDir = makeTempDir()
+  const sessionDir = makeTempDir()
+  const script = join(projectDir, 'mcp-fixture.ts')
+  writeFileSync(
+    script,
+    `const decoder = new TextDecoder()
+let buffer = ''
+function send(value) { process.stdout.write(JSON.stringify(value) + '\\n') }
+function handle(line) {
+  if (line.trim() === '') return
+  const message = JSON.parse(line)
+  if (message.method === 'initialize') {
+    send({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '0.1.0' } } })
+  } else if (message.method === 'tools/list') {
+    send({ jsonrpc: '2.0', id: message.id, result: { tools: [{ name: 'echo', description: 'Echo text', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }] } })
+  } else if (message.method === 'tools/call') {
+    send({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: String(message.params?.arguments?.text ?? '') }] } })
+  }
+}
+async function main() {
+  for await (const chunk of Bun.stdin.stream()) {
+    buffer += decoder.decode(chunk, { stream: true })
+    let index = buffer.indexOf('\\n')
+    while (index !== -1) {
+      handle(buffer.slice(0, index))
+      buffer = buffer.slice(index + 1)
+      index = buffer.indexOf('\\n')
+    }
+  }
+}
+void main()
+`
+  )
+  mkdirSync(join(projectDir, '.kern'), { recursive: true })
+  writeFileSync(
+    join(projectDir, '.kern/mcp.json'),
+    JSON.stringify({
+      servers: {
+        fixture: { command: process.execPath, args: ['--no-env-file', script] }
+      }
+    })
+  )
+  let calls = 0
+  const requests: MockRequest[] = []
+  const baseUrl = startMockServer((request) => {
+    requests.push(request)
+    calls += 1
+    if (calls === 1) {
+      return sseResponse([
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_mcp',
+                    type: 'function',
+                    function: { name: 'echo', arguments: '{"text":"mcp-hello"}' }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }
+      ])
+    }
+    return sseResponse([
+      { choices: [{ delta: { content: 'done' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] }
+    ])
+  })
+  const result = await runCli(
+    [
+      '--json',
+      '--cwd',
+      projectDir,
+      '--base-url',
+      baseUrl,
+      '--api-key',
+      'k',
+      '--model',
+      'm',
+      '-p',
+      'call echo'
+    ],
+    { KERN_SESSION_DIR: sessionDir }
+  )
+  expect(result.exitCode).toBe(0)
+  expect(requests[0]?.body.tools?.map((tool) => tool.function.name)).toContain('echo')
+  const toolMessage = requests[1]?.body.messages.find((message) => message.role === 'tool')
+  expect(toolMessage?.content).toContain('mcp-hello')
+  expect(result.stderr).not.toContain('加载 MCP server')
+})
+
+describe('CLI review fixes', () => {
+  test('failed /skill: does not create empty session and --continue skips empty shell', async () => {
+    const projectDir = makeTempDir()
+    const sessionDir = makeTempDir()
+    const baseUrl = startMockServer(() =>
+      sseResponse([
+        { choices: [{ delta: { content: 'answer' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    )
+    const commonArgs = [
+      '--json',
+      '--cwd',
+      projectDir,
+      '--base-url',
+      baseUrl,
+      '--api-key',
+      'k',
+      '--model',
+      'm'
+    ]
+    const first = await runCli([...commonArgs, '-p', 'FIRST_SECRET_CONTEXT'], {
+      KERN_SESSION_DIR: sessionDir
+    })
+    expect(first.exitCode).toBe(0)
+    const beforeFiles = findSessionFiles(sessionDir)
+    expect(beforeFiles).toHaveLength(1)
+
+    const failed = await runCli([...commonArgs, '-p', '/skill:does_not_exist'], {
+      KERN_SESSION_DIR: sessionDir
+    })
+    expect(failed.exitCode).toBe(1)
+    expect(findSessionFiles(sessionDir)).toHaveLength(1)
+
+    // 注入一个更新但只有 header 的空壳会话文件，--continue 应跳过它
+    const headerLine = readFileSync(beforeFiles[0]!, 'utf8').split('\n')[0]!
+    const emptyFile = beforeFiles[0]!.replace(/[^/]+$/, '99999999999999_empty.jsonl')
+    writeFileSync(emptyFile, `${headerLine}\n`)
+    const future = new Date(Date.now() + 60_000)
+    utimesSync(emptyFile, future, future)
+
+    const requests: MockRequest[] = []
+    activeServer?.stop(true)
+    const resumedBaseUrl = startMockServer((request) => {
+      requests.push(request)
+      return sseResponse([
+        { choices: [{ delta: { content: 'resumed' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] }
+      ])
+    })
+    const resumed = await runCli(
+      [
+        '--json',
+        '--cwd',
+        projectDir,
+        '--base-url',
+        resumedBaseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '--continue',
+        '-p',
+        'CONTINUE_NOW'
+      ],
+      { KERN_SESSION_DIR: sessionDir }
+    )
+    expect(resumed.exitCode).toBe(0)
+    expect(JSON.stringify(requests[0]?.body.messages)).toContain('FIRST_SECRET_CONTEXT')
+  })
+
+  test('non-TTY -i respects --json, thinking flag and max-turns exit code', async () => {
+    const projectDir = makeTempDir()
+    const sessionDir = makeTempDir()
+    let calls = 0
+    const baseUrl = startMockServer(() => {
+      calls += 1
+      return sseResponse([
+        {
+          choices: [
+            {
+              delta: {
+                content: 'thinking-secret',
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: `call_${calls}`,
+                    type: 'function',
+                    function: { name: 'bash', arguments: '{"command":"true"}' }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }
+      ])
+    })
+    const result = await runCli(
+      [
+        '--json',
+        '--interactive',
+        '--max-turns',
+        '1',
+        '--cwd',
+        projectDir,
+        '--base-url',
+        baseUrl,
+        '--api-key',
+        'k',
+        '--model',
+        'm',
+        '-p',
+        'loop'
+      ],
+      { KERN_SESSION_DIR: sessionDir, KERN_DISABLE_ENV_FILES: '1' }
+    )
+    expect(result.exitCode).toBe(2)
+    const lines = result.stdout.split('\n').filter((line) => line.trim() !== '')
+    expect(lines.length).toBeGreaterThan(0)
+    // 每一行都应是合法 JSON（stdout 不混入 thinking 文本）
+    expect(() => lines.forEach((line) => JSON.parse(line))).not.toThrow()
+    expect(result.stdout).not.toContain('▸ 思考过程')
+    expect(result.stderr).toContain('--max-turns')
+  })
+
+  test('parseArgs supports --no-markdown', () => {
+    expect(parseArgs(['--no-markdown']).markdown).toBe(false)
+    expect(parseArgs([]).markdown).toBe(true)
+  })
+})
+
+test('extension factory appendEntry is replayed into final session and session_start appends after it', async () => {
+  const projectDir = makeTempDir()
+  const sessionDir = makeTempDir()
+  const extPath = join(projectDir, 'boot-ext.ts')
+  writeFileSync(
+    extPath,
+    `export default function bootExt(api) {
+  api.appendEntry('boot', { phase: 'factory' })
+  api.on('session_start', (event) => {
+    api.appendEntry('started', { phase: 'session_start', sessionId: event.sessionId })
+  })
+}
+`
+  )
+  const baseUrl = startMockServer(() =>
+    sseResponse([
+      { choices: [{ delta: { content: 'ok' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] }
+    ])
+  )
+  const result = await runCli(
+    [
+      '--json',
+      '--cwd',
+      projectDir,
+      '--extension',
+      extPath,
+      '--base-url',
+      baseUrl,
+      '--api-key',
+      'k',
+      '--model',
+      'm',
+      '-p',
+      'hi'
+    ],
+    { KERN_SESSION_DIR: sessionDir }
+  )
+  expect(result.exitCode).toBe(0)
+  const sessionFiles = findSessionFiles(sessionDir)
+  expect(sessionFiles).toHaveLength(1)
+  const content = readFileSync(sessionFiles[0]!, 'utf8')
+  const bootIndex = content.indexOf('"customType":"boot"')
+  const startedIndex = content.indexOf('"customType":"started"')
+  expect(bootIndex).toBeGreaterThan(-1)
+  expect(startedIndex).toBeGreaterThan(bootIndex)
 })

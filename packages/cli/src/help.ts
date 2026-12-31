@@ -23,6 +23,7 @@ Options:
   --choose                  Interactive startup picker (radio list) to choose model and reasoning
                             effort before entering TUI; requires TTY; cannot combine with -p/--json
   --show-tools              Print tool call summaries to stderr (text mode only)
+  --no-markdown             Disable TUI Markdown rendering (KERN_MARKDOWN=0 also works)
   --max-turns <n>           Max tool-execution turns before stopping cleanly (exit code 2; default: unlimited)
                             Use for dogfooding runs to prevent runaway loops.
   --model <id>              Model id (default: $KERN_MODEL -> $DEFAULT_MODEL -> gpt-4o-mini)
@@ -50,8 +51,15 @@ Environment:
   KERN_MODEL / DEFAULT_MODEL
   KERN_CONTEXT_WINDOW       Override model context window (tokens; --context-window takes precedence)
   KERN_REASONING_EFFORT     Model reasoning effort (--reasoning-effort takes precedence)
+  KERN_MARKDOWN=0           Disable TUI Markdown rendering (same as --no-markdown)
   LOCAL_MODEL / LOCAL_BASE_URL  Defaults used by --local
   KERN_SESSION_DIR          Override ~/.kern/sessions
+
+Config files & default tools:
+  .kern/mcp.json            Optional stdio MCP servers (explicit whitelist; failures warn and skip)
+  .kern/skills/ / .agents/skills/   SKILL.md discovery; use /skill:<name> [args] in TUI or -p
+  .kern/extensions/         Opt-in project extensions (needs --trust-project-extensions)
+  Default tools             read / write / edit / bash / glob / ls / grep / web_fetch / todo_write (+ MCP / extension tools)
 
 Examples:
   # DeepSeek（用 .env 里的 DEFAULT_MODEL）

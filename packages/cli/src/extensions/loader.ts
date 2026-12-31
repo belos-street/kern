@@ -6,7 +6,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { ExtensionRunner, type ExtensionFactory } from './runner.ts'
+import { ExtensionRunner, type ExtensionFactory, type ExtensionRunnerOptions } from './runner.ts'
 
 const EXTENSION_EXTS = new Set(['.ts', '.tsx', '.js', '.mjs'])
 
@@ -16,10 +16,12 @@ export function discoverExtensionFiles(cwd: string): string[] {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return []
   return readdirSync(dir)
     .filter((name) => {
-      const full = join(dir, name)
-      return (
-        statSync(full).isFile() && !name.includes('.test.') && EXTENSION_EXTS.has(extname(name))
-      )
+      if (name.includes('.test.') || !EXTENSION_EXTS.has(extname(name))) return false
+      try {
+        return statSync(join(dir, name)).isFile()
+      } catch {
+        return false
+      }
     })
     .sort()
     .map((name) => join(dir, name))
@@ -28,7 +30,7 @@ export function discoverExtensionFiles(cwd: string): string[] {
 /** 从文件路径列表加载扩展并返回 ExtensionRunner。 */
 export async function loadExtensionRunner(
   filePaths: string[],
-  options?: { onChange?: (runner: ExtensionRunner) => void }
+  options?: ExtensionRunnerOptions
 ): Promise<ExtensionRunner> {
   const runner = new ExtensionRunner(options)
   const inputs = []

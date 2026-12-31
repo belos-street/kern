@@ -21,6 +21,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { AgentMessage } from '@kern/agent'
 import { createCompactionSummaryMessage } from './compaction.ts'
+import { normalizeToolResultPairs } from './tool-pairs.ts'
 
 export const SESSION_VERSION = 2
 
@@ -425,9 +426,10 @@ export class SessionManager {
       if (branch[i]?.type === 'compaction') lastCompactionIndex = i
     }
     if (lastCompactionIndex === -1) {
-      return branch
+      const rawMessages = branch
         .filter((entry): entry is SessionMessageEntry => entry.type === 'message')
         .map((entry) => entry.message)
+      return normalizeToolResultPairs(rawMessages)
     }
 
     const compaction = branch[lastCompactionIndex] as SessionCompactionEntry
@@ -451,7 +453,7 @@ export class SessionManager {
       const entry = branch[i]
       if (entry?.type === 'message') messages.push(entry.message)
     }
-    return messages
+    return normalizeToolResultPairs(messages)
   }
 
   /** 把叶子切到树上任意已存在的 entry。 */

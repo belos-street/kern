@@ -175,6 +175,33 @@ describe('bash tool', () => {
     expect(aborted.details).toMatchObject({ aborted: true })
   })
 
+  test('kills background grandchildren on timeout and returns promptly', async () => {
+    const cwd = makeTempDir()
+    const tool = createBashTool(cwd)
+    const started = Date.now()
+    const result = await tool.execute('call_bg', {
+      command: 'sleep 30 & echo $! > child.pid; wait',
+      timeout: 0.2
+    })
+    expect(Date.now() - started).toBeLessThan(2000)
+    expect(result.isError).toBe(true)
+    expect(result.details).toMatchObject({ timedOut: true })
+    const pid = Number(readFileSync(join(cwd, 'child.pid'), 'utf8').trim())
+    expect(Number.isInteger(pid) && pid > 0).toBe(true)
+    let alive = true
+    const deadline = Date.now() + 1000
+    while (Date.now() < deadline) {
+      try {
+        process.kill(pid, 0)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      } catch {
+        alive = false
+        break
+      }
+    }
+    expect(alive).toBe(false)
+  })
+
   test('truncates very large output', async () => {
     const cwd = makeTempDir()
     const tool = createBashTool(cwd)
@@ -193,5 +220,28 @@ describe('createTools', () => {
     mkdirSync(join(cwd, 'sub'), { recursive: true })
     const tools = createTools(cwd)
     expect(tools.map((tool) => tool.name)).toEqual(['read', 'write', 'edit', 'bash'])
+  })
+})
+
+describe('bash stubborn grandchild cleanup', () => {
+  test('SIGKILL fallback still runs after shell exits early', async () => {
+    const cwd = makeTempDir()
+    const tool = createBashTool(cwd)
+    const result = await tool.execute('call_stubborn', {
+      command: "(trap '' TERM; exec sleep 30) >/dev/null 2>&1 & echo $! > stubborn.pid; wait",
+      timeout: 0.2
+    })
+    expect(result.isError).toBe(true)
+    expect(result.details).toMatchObject({ timedOut: true })
+    const pid = Number(readFileSync(join(cwd, 'stubborn.pid'), 'utf8').trim())
+    expect(pid).toBeGreaterThan(0)
+    await Bun.sleep(900)
+    let alive = true
+    try {
+      process.kill(pid, 0)
+    } catch {
+      alive = false
+    }
+    expect(alive).toBe(false)
   })
 })

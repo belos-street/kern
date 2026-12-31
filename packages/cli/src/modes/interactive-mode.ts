@@ -4,21 +4,32 @@
 
 import { homedir } from 'node:os'
 import type { ReasoningEffort } from '@kern/ai'
-import { mountTuiApp, type AppProps } from '@kern/tui'
+import { mountTuiApp, type AppProps, type TuiMountHandle } from '@kern/tui'
 import type { AgentSession } from '../agent-session.ts'
 import type { ExtensionRunner } from '../extensions/runner.ts'
 import { InteractiveController } from '../interactive/controller.ts'
-import { runPrintMode } from '../print-mode.ts'
+import { runPrintMode, type OutputMode } from '../print-mode.ts'
+import type { SkillInfo } from '../skills.ts'
 
 export interface InteractiveModeOptions {
   initialPrompt?: string
   reasoningEffort?: ReasoningEffort
   extensionRunner?: ExtensionRunner | null
+  skills?: SkillInfo[]
+  mode?: OutputMode
+  thinking?: boolean
+  showTools?: boolean
+  markdown?: boolean
+  mcpLogs?: () => string[]
   cwdLabel?: string
   gitBranch?: string
   stdinIsTTY?: boolean
   stdoutIsTTY?: boolean
-  onControllerReady?: (controller: InteractiveController) => void
+  onBeforeFallback?: () => Promise<void> | void
+  onNewPrompt?: () => void
+  onControllerReady?: (controller: InteractiveController) => Promise<void> | void
+  /** 测试注入：默认使用真实 Ink 挂载。 */
+  mountTui?: (initialProps: AppProps) => TuiMountHandle
 }
 
 export interface InteractiveModeResult {
@@ -53,12 +64,13 @@ export async function runInteractiveMode(
   const stdoutTty = options.stdoutIsTTY ?? Boolean(process.stdout.isTTY)
 
   if (!stdinTty || !stdoutTty) {
+    await options.onBeforeFallback?.()
     if (options.initialPrompt) {
       const result = await runPrintMode(session, {
-        mode: 'text',
+        mode: options.mode ?? 'text',
         prompt: options.initialPrompt,
-        thinking: true,
-        showTools: true
+        thinking: options.thinking === true,
+        showTools: options.showTools === true
       })
       return { exitCode: result.exitCode }
     }
@@ -77,24 +89,28 @@ export async function runInteractiveMode(
     cwdLabel: options.cwdLabel ?? shortenCwdLabel(session.cwd),
     ...(options.reasoningEffort !== undefined ? { reasoningEffort: options.reasoningEffort } : {}),
     extensionRunner: options.extensionRunner ?? null,
+    ...(options.skills !== undefined ? { skills: options.skills } : {}),
+    ...(options.mcpLogs !== undefined ? { mcpLogs: options.mcpLogs } : {}),
     ...(options.gitBranch !== undefined
       ? { gitBranch: options.gitBranch }
       : { gitBranch: getGitBranch(session.cwd) }),
+    ...(options.onNewPrompt !== undefined ? { onNewPrompt: options.onNewPrompt } : {}),
     onExit: () => finish()
   })
 
   const buildProps = (): AppProps => ({
     ...controller.getViewState(),
+    markdown: options.markdown !== false,
     onSubmit: (text: string) => {
       void controller.submit(text)
     },
     onAbort: () => controller.abort(),
     onExit: () => controller.close(),
-    onToggleThinking: () => controller.toggleThinking()
+    onToggleThinking: () => controller.toggleThinking(),
+    onConfirm: (allow: boolean) => controller.resolveConfirm(allow)
   })
 
-  options.onControllerReady?.(controller)
-  const handle = mountTuiApp(buildProps())
+  const handle = (options.mountTui ?? mountTuiApp)(buildProps())
   let closed = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const scheduleUpdate = (): void => {
@@ -106,11 +122,11 @@ export async function runInteractiveMode(
   }
   const unsubscribe = controller.subscribe(scheduleUpdate)
 
-  if (options.initialPrompt) {
-    void controller.submit(options.initialPrompt)
-  }
-
   try {
+    await options.onControllerReady?.(controller)
+    if (options.initialPrompt) {
+      void controller.submit(options.initialPrompt)
+    }
     await exitPromise
   } finally {
     closed = true
@@ -119,5 +135,5 @@ export async function runInteractiveMode(
     handle.unmount()
     controller.dispose()
   }
-  return { exitCode: 0 }
+  return { exitCode: controller.exitCode }
 }

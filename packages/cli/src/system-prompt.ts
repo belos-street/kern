@@ -12,6 +12,8 @@ export interface SystemPromptOptions {
   tools: AgentTool[]
   /** 上下文文件，默认读取 cwd/AGENTS.md。 */
   contextFiles?: Array<{ path: string; content: string }>
+  /** 额外追加的说明区段（扩展追加 prompt、Skills 清单、todo 等）。 */
+  extraSections?: string[]
 }
 
 function isFile(path: string): boolean {
@@ -87,6 +89,11 @@ export function buildSystemPrompt(options: SystemPromptOptions): string {
       )
       .join('\n\n')
     sections.push(`Project-specific instructions and guidelines:\n${rendered}`)
+  }
+
+  for (const extra of options.extraSections ?? []) {
+    const trimmed = extra.trim()
+    if (trimmed !== '') sections.push(trimmed)
   }
 
   return sections.join('\n\n')
